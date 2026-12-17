@@ -1,0 +1,30 @@
+{
+  "name": "emcab-backend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "commonjs",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "db:init": "node src/scripts/init-db.js",
+    "create-admin": "node src/scripts/create-admin.js",
+    "test:e2e": "node tests/e2e.test.js",
+    "test:demo": "node tests/demo.test.js",
+    "test:assistant": "node tests/assistant.test.js"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.20.0",
+    "bcryptjs": "^3.0.3",
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "jsonwebtoken": "^9.0.3",
+    "mysql2": "^3.26.6",
+    "nodemailer": "^10.6.7",
+    "socket.io": "^4.8.4"
+  },
+  "devDependencies": {
+    "socket.io-client": "^4.8.4"
+  }
+}
