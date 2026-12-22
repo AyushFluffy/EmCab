@@ -5,7 +5,11 @@ const num = (v, d) => (v === undefined || v === '' ? d : Number(v));
 
 const config = {
   port: num(process.env.PORT, 4000),
-  corsOrigin: (process.env.CORS_ORIGIN || 'http://localhost:5173').split(',').map((s) => s.trim()),
+  corsOrigin: [
+    ...(process.env.CORS_ORIGIN || 'http://localhost:5173').split(',').map((s) => s.trim()),
+    'http://localhost', // the Android app
+    'capacitor://localhost', // the iPhone app
+  ],
   db: {
     host: process.env.DB_HOST || '127.0.0.1',
     port: num(process.env.DB_PORT, 3306),

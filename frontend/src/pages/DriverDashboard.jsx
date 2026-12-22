@@ -7,7 +7,7 @@ import { CaseCard, SeverityChip } from '../components/CaseCard';
 import { get, patch, post } from '../lib/api';
 import { useSocketEvent, useSocketConnected } from '../lib/socket';
 import BloodRequest from '../components/BloodRequest';
-import { geoErrorMessage, kmBetween } from '../lib/geo';
+import { geoErrorMessage, hasGps, kmBetween, watchPosition } from '../lib/geo';
 import { splitRoute } from '../lib/route';
 import { ago, coord, directionsUrl, inr, isPet, petLabel, wordsFor } from '../lib/format';
 import Vehicle from '../components/Vehicle';
@@ -57,7 +57,7 @@ function useDriverGps(paused) {
   const sendRef = useRef(null);
 
   useEffect(() => {
-    if (!('geolocation' in navigator)) {
+    if (!hasGps) {
       setGps({ status: 'error', message: 'This device/browser has no GPS support.' });
       return undefined;
     }
@@ -70,7 +70,7 @@ function useDriverGps(paused) {
     };
     sendRef.current = send;
     const beat = setInterval(() => fix.current && Date.now() - last.current >= HEARTBEAT_MS && send(fix.current), 5000);
-    const id = navigator.geolocation.watchPosition(
+    const stop = watchPosition(
       (pos) => {
         const p = { lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy };
         fix.current = p;
@@ -80,11 +80,10 @@ function useDriverGps(paused) {
         if (wait <= 0) send(p);
         else pending.current = setTimeout(() => send(p), wait);
       },
-      (e) => setGps((g) => ({ ...g, status: 'error', message: geoErrorMessage(e, true) })),
-      { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 }
+      (e) => setGps((g) => ({ ...g, status: 'error', message: geoErrorMessage(e, true) }))
     );
     return () => {
-      navigator.geolocation.clearWatch(id);
+      stop();
       clearTimeout(pending.current);
       clearInterval(beat);
     };

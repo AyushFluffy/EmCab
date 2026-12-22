@@ -67,6 +67,19 @@ cd ../backend && npm start       # serves the API *and* frontend/dist on :4000
 ```
 Browsers only allow GPS on **HTTPS** (or `localhost`), so put the app behind TLS in production.
 
+### Phone apps (Android and iPhone)
+The apps show the same screens as the website, packaged with [Capacitor](https://capacitorjs.com), and use the phone's own GPS, Back button and share sheet. They need a running EmCab server: on first start the app asks for its address. `./run.sh` prints the one to use when the phone and the computer are on the same Wi-Fi.
+
+**Android** needs Java 21 and the Android SDK (platform 37.0, build tools 37.0.0). Put `sdk.dir=/path/to/android/sdk` in `frontend/android/local.properties`, then:
+```bash
+cd frontend && npm run app:android   # makes android/app/build/outputs/apk/debug/app-debug.apk
+```
+**iPhone** needs a Mac with Xcode:
+```bash
+cd frontend && npm run app:sync && npx cap open ios   # choose your Team and iPhone, then press Run
+```
+To build an app that already knows its server, set `VITE_API_URL=https://your-server` in `frontend/.env` first. The apps also allow plain `http` so they can reach a computer on your Wi-Fi; use `https` for a hosted server. App stores need a signed release build, which is not set up here.
+
 ## 6. How to use it
 1. **Driver** → `/driver/register` → choose vehicle type (or an existing citizen clicks **Become a driver**) → Drive tab → allow location (or tap the map to set position) → toggle **Online**.
 2. Use a **private/incognito window** for the second account — tabs in one browser share a single login.
@@ -82,7 +95,7 @@ cd backend
 OFFER_TIMEOUT_SEC=6 npm start            # terminal 1 (short timeout so the test runs quickly)
 ADMIN_EMAIL=... ADMIN_PASSWORD=... npm run test:e2e    # terminal 2
 ```
-It covers 38 scenarios: auth, driver sign-up, GPS-before-online, estimates in price bands, nearest-driver matching, reject → next driver, offer timeout, accept races, live location streaming, change service, state machine, completion/invoice/report, first-aid bike and hospital transfer, SOS, the Bengaluru hospital list, pet services, vet clinics and pet profiles, first-aid chat, profile (details, photo, medical card, password), forgot/reset password, blood donors, payments (card, netbanking, UPI), driver payouts and bank accounts, history, cancellation, role switching, authorization and admin pricing.
+It covers 39 scenarios: auth, driver sign-up, GPS-before-online, estimates in price bands, nearest-driver matching, reject → next driver, offer timeout, accept races, live location streaming, change service, state machine, completion/invoice/report, first-aid bike and hospital transfer, SOS, the Bengaluru hospital list, pet services, vet clinics and pet profiles, first-aid chat, profile (details, photo, medical card, password), forgot/reset password, blood donors, payments (card, netbanking, UPI), driver payouts and bank accounts, history, cancellation, phone app access, role switching, authorization and admin pricing.
 
 `npm run test:assistant` checks the AI chat against a stand-in API (no key or database needed).
 

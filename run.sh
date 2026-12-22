@@ -69,6 +69,8 @@ done
 
 echo
 echo "Starting EmCab…  API → http://localhost:4000   App → http://localhost:5173"
+LAN_IP=$(ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null || true)
+[ -n "$LAN_IP" ] && echo "Phone app address (same Wi-Fi) → $LAN_IP"
 echo "Press Ctrl+C to stop both."
 trap 'kill 0' INT TERM EXIT
 npm --prefix backend run dev &   # auto-restarts when backend code changes

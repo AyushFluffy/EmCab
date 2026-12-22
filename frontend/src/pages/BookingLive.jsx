@@ -10,8 +10,22 @@ import Avatar from '../components/Avatar';
 import { Medical } from '../components/BookingBits';
 import { PetCard } from '../components/PetBits';
 import BloodRequest from '../components/BloodRequest';
+import { isApp, shareText } from '../lib/native';
 import { ago, dt, inr, petLabel, wordsFor, BEST_FOR } from '../lib/format';
 import Vehicle, { Road } from '../components/Vehicle';
+
+/** The receipt as text, for the phone app's share sheet (apps cannot print a page). */
+function receiptText(b) {
+  const i = b.invoice;
+  return [
+    `EmCab receipt ${i?.invoice_number || `#${b.id}`}`,
+    `${b.category_name}, ${dt(b.completed_at)}`,
+    b.drop_address && !b.on_site_only && `To: ${b.drop_address}`,
+    b.driver && `Driver: ${b.driver.name}`,
+    i && `Distance: ${i.distance_km} km, time: ${Math.round(i.duration_min)} min`,
+    i && `Total: ${inr(i.total)}`,
+  ].filter(Boolean).join('\n');
+}
 
 /** What is happening right now, in one line. */
 function headline(b) {
@@ -284,7 +298,7 @@ export default function BookingLive() {
             )}
             <Invoice invoice={b.invoice} booking={b} />
             <div className="btn-row">
-              <button className="btn btn-ghost grow" onClick={() => window.print()}>Print / save PDF</button>
+              <button className="btn btn-ghost grow" onClick={() => (isApp ? shareText(`EmCab receipt #${b.id}`, receiptText(b)) : window.print())}>{isApp ? 'Share receipt' : 'Print / save PDF'}</button>
               {isCitizen && <Link className="btn btn-dark grow" to="/book">New booking</Link>}
             </div>
           </>

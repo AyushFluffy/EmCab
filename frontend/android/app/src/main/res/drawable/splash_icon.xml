@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The white EmCab plus, drawn as a vector so it stays sharp on the opening screen. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="288dp" android:height="288dp" android:viewportWidth="54" android:viewportHeight="54">
+    <path android:fillColor="#FFFFFF" android:pathData="M24,18h6v6h6v6h-6v6h-6v-6h-6v-6h6z" />
+</vector>

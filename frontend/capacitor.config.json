@@ -1,0 +1,11 @@
+{
+  "appId": "in.emcab.app",
+  "appName": "EmCab",
+  "webDir": "dist",
+  "appendUserAgent": "EmCabApp/1.0",
+  "server": { "androidScheme": "http", "cleartext": true },
+  "plugins": {
+    "SystemBars": { "style": "DARK", "initialViewportFitValueHint": "cover" },
+    "SplashScreen": { "launchAutoHide": true, "launchShowDuration": 800, "backgroundColor": "#E11D2E" }
+  }
+}

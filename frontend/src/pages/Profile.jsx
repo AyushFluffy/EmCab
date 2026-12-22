@@ -1,3 +1,4 @@
+import { ServerNote } from './ServerSetup';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import Avatar from '../components/Avatar';
@@ -296,6 +297,7 @@ export default function Profile() {
         <Password />
         <button className="btn btn-outline-red" onClick={() => { signOut(); nav('/'); }}>Log out</button>
       </div>
+      <ServerNote />
     </div>
   );
 }

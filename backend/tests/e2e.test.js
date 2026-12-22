@@ -624,6 +624,13 @@ function nextEvent(socket, event, pred = () => true, ms = 15000) {
   // cleanup: take test drivers offline
   for (const d of [d1, d2, d3, d5, d6]) await api('PATCH', '/drivers/me/status', { is_online: false }, d.token);
   [sC, s1, s2, s3].forEach((s) => s.close());
+  // ---- phone apps: their pages come from these two addresses, not from the website's ----
+  for (const origin of ['http://localhost', 'capacitor://localhost']) {
+    assert.equal((await fetch(`${BASE}/api/categories`, { headers: { Origin: origin } })).headers.get('access-control-allow-origin'), origin);
+  }
+  assert.equal((await fetch(`${BASE}/api/categories`, { headers: { Origin: 'http://evil.example' } })).headers.get('access-control-allow-origin'), null);
+  ok('phone apps may call the API, other websites may not');
+
   console.log(`\nAll ${passed} checks passed.`);
   process.exit(0);
 })().catch((e) => {

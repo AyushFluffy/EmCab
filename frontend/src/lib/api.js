@@ -1,4 +1,7 @@
-export const API_URL = import.meta.env.VITE_API_URL || '';
+import { isApp, savedServer } from './native';
+
+// On the web the API is on the same address. The phone app has to be told where the server is.
+export const API_URL = (isApp && savedServer()) || import.meta.env.VITE_API_URL || '';
 const TOKEN_KEY = 'emcab_token';
 
 export const getToken = () => localStorage.getItem(TOKEN_KEY);
@@ -24,7 +27,7 @@ export async function api(path, { method = 'GET', body } = {}) {
       body: body ? JSON.stringify(body) : undefined,
     });
   } catch {
-    throw new ApiError(0, 'Cannot reach the EmCab server. Check your connection.');
+    throw new ApiError(0, isApp ? 'Cannot reach the EmCab server. Check your internet or Wi-Fi.' : 'Cannot reach the EmCab server. Check your connection.');
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {

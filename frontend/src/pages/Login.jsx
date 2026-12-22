@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { post } from '../lib/api';
 import { useAuth, homeFor } from '../lib/auth';
+import { ServerNote } from './ServerSetup';
 
 export default function Login() {
   const { signIn } = useAuth();
@@ -42,6 +43,7 @@ export default function Login() {
         </label>
         <button className="btn btn-dark btn-block" disabled={busy}>{busy ? 'Logging in…' : 'Log in'}</button>
         <p className="muted small center">New here? <Link to="/register">Create an account</Link> · <Link to="/driver/register">Driver sign-up</Link></p>
+        <ServerNote />
       </form>
     </div>
   );

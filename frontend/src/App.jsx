@@ -19,6 +19,7 @@ import Donate from './pages/Donate';
 import Pay from './pages/Pay';
 import ForgotPassword from './pages/ForgotPassword';
 import ResetPassword from './pages/ResetPassword';
+import { isApp } from './lib/native';
 import BloodAlerts from './components/BloodAlerts';
 
 function Guard({ children, role, admin }) {
@@ -43,7 +44,7 @@ export default function App() {
       <NavBar />
       <main className="app-main">
         <Routes>
-          <Route path="/" element={<Landing />} />
+          <Route path="/" element={isApp ? <GuestOnly><Landing /></GuestOnly> : <Landing />} />
           <Route path="/login" element={<GuestOnly><Login /></GuestOnly>} />
           <Route path="/forgot-password" element={<GuestOnly><ForgotPassword /></GuestOnly>} />
           <Route path="/reset-password" element={<ResetPassword />} />

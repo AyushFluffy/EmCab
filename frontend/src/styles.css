@@ -24,7 +24,7 @@
   --amber: #b45309;
   --amber-soft: #fef3c7;
   --radius: 14px;
-  --topbar: 60px;
+  --topbar: calc(60px + env(safe-area-inset-top)); /* the phone app draws behind the status bar */
   color-scheme: light;
   font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   color: var(--ink);
@@ -82,7 +82,7 @@ textarea { resize: vertical; }
 /* ---------- top bar ---------- */
 .topbar {
   position: sticky; top: 0; z-index: 1000; height: var(--topbar); display: flex; align-items: center; justify-content: space-between;
-  padding: 0 1.1rem; background: var(--bar); color: #fff;
+  padding: env(safe-area-inset-top) 1.1rem 0; background: var(--bar); color: #fff;
 }
 .brand { display: flex; align-items: center; gap: 0.5rem; text-decoration: none; font-size: 1.25rem; letter-spacing: -0.02em; }
 .brand-mark { width: 30px; height: 30px; border-radius: 8px; background: var(--red); display: grid; place-items: center; font-weight: 900; font-size: 1.3rem; }
@@ -390,7 +390,7 @@ label.check input { width: 20px; height: 20px; margin-top: 2px; flex: none; acce
   .hero { grid-template-columns: 1fr; padding-top: 0.5rem; }
 }
 @media (max-width: 640px) {
-  .topbar { padding: 0 0.7rem; gap: 0.6rem; }
+  .topbar { padding: env(safe-area-inset-top) 0.7rem 0; gap: 0.6rem; }
   .topnav { gap: 0.6rem; font-size: 0.8rem; overflow-x: auto; white-space: nowrap; scrollbar-width: none; }
   .role-switch button { padding: 0.25rem 0.5rem; }
   .row2 { grid-template-columns: 1fr; }
@@ -577,3 +577,8 @@ label.check input { width: 20px; height: 20px; margin-top: 2px; flex: none; acce
 .pet-form { margin-top: 1rem; }
 .pets .pet-form { margin-top: 0; }
 .pet-form h2 { margin-top: 0; font-size: 1.25rem; }
+
+/* ---------- phone app ---------- */
+.server-setup { min-height: 100vh; background: var(--bar); display: grid; place-items: center; padding: calc(env(safe-area-inset-top) + 1rem) 1rem 1rem; }
+.server-setup .brand-mark { width: 56px; height: 56px; border-radius: 14px; font-size: 2.2rem; color: #fff; }
+.server-note { margin-top: 1rem; }

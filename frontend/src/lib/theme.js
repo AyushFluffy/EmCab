@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { themeSystemBars } from './native';
 
 // Light or dark. Follows the device until the person picks one with the button in the top bar.
 // index.html sets data-theme before the first paint, with the same rules, so the page never flashes.
@@ -18,6 +19,7 @@ export function useTheme() {
   const [theme, setTheme] = useState(current);
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
+    themeSystemBars(theme);
   }, [theme]);
   useEffect(() => {
     const follow = () => setTheme(current());
