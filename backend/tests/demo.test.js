@@ -26,7 +26,7 @@ async function until(fn, what, ms = 30000) {
   throw new Error(`Timed out: ${what}`);
 }
 const ok = (m) => console.log('  ✓', m);
-const SEV = { FIRST_AID_BIKE: 'minor', MINI_VAN: 'minor', MID_SIZE: 'serious', FULL_SCALE: 'critical' };
+const SEV = { FIRST_AID_BIKE: 'minor', MINI_VAN: 'minor', MID_SIZE: 'serious', FULL_SCALE: 'critical', PET_AUTO: 'minor', PET_AMBULANCE: 'serious' };
 const pos = { lat: 12.9 + Number(RUN) / 1e8, lng: 77.6 };
 
 (async () => {
@@ -38,6 +38,9 @@ const pos = { lat: 12.9 + Number(RUN) / 1e8, lng: 77.6 };
   await Promise.all([1, 2, 3].map(() => api('POST', '/demo/spawn', pos, cit.token)));
   const est = await api('POST', '/bookings/estimate', { pickup_lat: pos.lat, pickup_lng: pos.lng }, cit.token);
   for (const e of est.estimates) assert.ok(e.drivers_available >= 3, `category ${e.category_id}: ${e.drivers_available}`);
+  const petEst = await api('POST', '/bookings/estimate', { pickup_lat: pos.lat, pickup_lng: pos.lng, for_pets: true }, cit.token);
+  assert.equal(petEst.estimates.length, 2);
+  for (const e of petEst.estimates) assert.ok(e.drivers_available >= 3, `pet category ${e.category_id}: ${e.drivers_available}`);
   ok(`several drivers per service (${est.estimates.map((e) => e.drivers_available).join(', ')})`);
 
   for (const [i, c] of cats.entries()) {
@@ -50,7 +53,8 @@ const pos = { lat: 12.9 + Number(RUN) / 1e8, lng: 77.6 };
     assert.equal(offer.id, id);
     assert.equal(offer.case.severity, SEV[c.code]);
     assert.ok(CASES[c.code].some((k) => k.title === offer.case.title));
-    assert.ok(offer.is_simulated_patient && offer.case.patient_age && offer.case.vitals.pulse !== undefined);
+    assert.ok(offer.is_simulated_patient && offer.case.patient_age && (c.code === 'PET_AUTO' || offer.case.vitals.pulse !== undefined));
+    assert.equal(!!offer.pet_type, !!c.for_pets); // pet cases say which animal, people's never do
     await api('POST', '/demo/case', {}, d.token, 409); // already has one
 
     await api('POST', `/bookings/${id}/accept`, {}, d.token);
@@ -101,6 +105,15 @@ const pos = { lat: 12.9 + Number(RUN) / 1e8, lng: 77.6 };
   const van2 = await until(async () => { const { booking: b } = await api('GET', `/bookings/${tr.id}`, null, cit.token); return b.status === 'completed' && b; }, 'transfer', 60000);
   assert.ok(van2.case.title.endsWith(bike.case.title));
   ok(`citizen invoices carry the case: "${full.case.title}", "${bike.case.title}", "${van2.case.title}"`);
+  const { hospitals: vets } = await api('GET', `/hospitals?lat=${pos.lat}&lng=${pos.lng}&kind=vet`, null, cit.token);
+  const { booking: pb } = await api('POST', '/bookings', {
+    category_id: cats.find((c) => c.code === 'PET_AMBULANCE').id, location_mode: 'manual', pickup_lat: pos.lat, pickup_lng: pos.lng,
+    drop_lat: vets[0].lat, drop_lng: vets[0].lng, drop_address: vets[0].name, pet_type: 'dog', pet_name: 'Bruno', patient_notes: 'ate chocolate',
+  }, cit.token);
+  const pet = await until(async () => { const { booking: b } = await api('GET', `/bookings/${pb.id}`, null, cit.token); return b.status === 'completed' && b; }, 'pet trip', 60000);
+  assert.equal(pet.case.title, 'Dog ate chocolate');
+  assert.equal(pet.report.hospital_name, vets[0].name);
+  ok(`a simulated Pet Ambulance takes Bruno to ${vets[0].name} (₹${pet.final_fare})`);
   console.log('\nAll demo checks passed.');
   process.exit(0);
 })().catch((e) => { console.error('\n✗ FAILED:', e.message); process.exit(1); });

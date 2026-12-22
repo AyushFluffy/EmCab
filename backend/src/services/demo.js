@@ -34,6 +34,7 @@ const PATIENTS = [
   ['George Thomas', 'Male'], ['Pooja Sharma', 'Female'], ['Abdul Rahman', 'Male'], ['Divya Prasad', 'Female'], ['Karthik Raman', 'Male'],
   ['Meera Nambiar', 'Female'], ['Vijay Chauhan', 'Male'],
 ];
+const any = (list) => list[crypto.randomInt(list.length)];
 /** Not a dialable number, so nobody rings a stranger from a demo screen. */
 const fakePhone = () => `00000${String(crypto.randomInt(100000)).padStart(5, '0')}`;
 const PLATE = () => `KA0${1 + Math.floor(Math.random() * 9)}${String.fromCharCode(65 + Math.floor(Math.random() * 26))}${String.fromCharCode(65 + Math.floor(Math.random() * 26))}${1000 + Math.floor(Math.random() * 9000)}`;
@@ -69,14 +70,18 @@ function offset(lat, lng, minKm, maxKm) {
   };
 }
 
-/** A real hospital near a simulated pickup: one of the 3 best within 15 km, else a point 2–4 km away. */
-async function caseHospital(pickup) {
-  const near = await hospitals.nearest(pickup.lat, pickup.lng, { limit: 3, maxKm: 15 });
+const isPet = (code) => code.startsWith('PET_');
+const PET_NAMES = { dog: ['Bruno', 'Simba', 'Rocky', 'Coco'], cat: ['Kitty', 'Misty', 'Tiger', 'Luna'] };
+
+/** A real hospital (or vet) near a simulated pickup: one of the 3 best within 15 km, else a point 2–4 km away. */
+async function caseHospital(pickup, categoryCode) {
+  const kind = isPet(categoryCode) ? 'vet' : 'human';
+  const near = await hospitals.nearest(pickup.lat, pickup.lng, { limit: 3, maxKm: 15, kind });
   if (near.length) {
     const h = near[crypto.randomInt(near.length)];
     return { lat: h.lat, lng: h.lng, name: hospitals.label(h) };
   }
-  return { ...offset(pickup.lat, pickup.lng, 2, 4), name: 'Nearest hospital' };
+  return { ...offset(pickup.lat, pickup.lng, 2, 4), name: kind === 'vet' ? 'Nearest vet clinic' : 'Nearest hospital' };
 }
 
 const IDLE = `NOT EXISTS (SELECT 1 FROM bookings b WHERE b.driver_id = d.id AND b.status IN ('accepted','arrived','picked_up'))
@@ -158,7 +163,7 @@ const recentTitles = async () => (await query('SELECT title FROM simulated_cases
 /** Case for a booking treated by a simulated driver; fits the vehicle and the patient's own notes. */
 async function assignCase(b) {
   const parent = b.parent_booking_id ? await one('SELECT * FROM simulated_cases WHERE booking_id = ?', [b.parent_booking_id]) : null;
-  const k = parent ? transferCase(parent) : pickCase(b.category_code, { notes: b.patient_notes, avoid: await recentTitles() });
+  const k = parent ? transferCase(parent) : pickCase(b.category_code, { notes: b.patient_notes, pet: b.pet_type, avoid: await recentTitles() });
   await saveCase(b.id, k);
   return k;
 }
@@ -207,11 +212,14 @@ async function caseForDriver(d, { automatic = false } = {}) {
     if (!automatic) auto.delete(d.id); // asking for a case also restarts the automatic ones
 
     const patient = await freePatient();
-    const k = pickCase(d.category_code, { invent: true, gender: patient.gender, avoid: await recentTitles() });
+    const k = pickCase(d.category_code, {
+      invent: true, gender: isPet(d.category_code) ? any(['Male', 'Female']) : patient.gender, avoid: await recentTitles(),
+    });
     const pickup = offset(Number(d.current_lat), Number(d.current_lng), 0.8, 2.5);
-    const drop = d.category_code === 'FIRST_AID_BIKE' ? null : await caseHospital(pickup);
+    const drop = d.category_code === 'FIRST_AID_BIKE' ? null : await caseHospital(pickup, d.category_code);
     const { booking } = await call(patient.id, 'POST', '/bookings', {
       category_id: d.category_id, location_mode: 'gps', pickup_lat: pickup.lat, pickup_lng: pickup.lng, pickup_address: k.place,
+      ...(k.pet && { pet_type: k.pet, pet_name: any(PET_NAMES[k.pet]) }),
       ...(drop && { drop_lat: drop.lat, drop_lng: drop.lng, drop_address: drop.name }),
     });
     await saveCase(booking.id, k);
@@ -332,16 +340,16 @@ async function driveOne(d) {
     }
   } else if (b.status === 'picked_up') {
     // No hospital chosen → drive to a real hospital near the pickup.
-    if (b.drop_lat == null && !chosen.has(b.id)) chosen.set(b.id, await caseHospital(pickup));
+    if (b.drop_lat == null && !chosen.has(b.id)) chosen.set(b.id, await caseHospital(pickup, b.category_code));
     const own = chosen.get(b.id);
     const target = own || { lat: Number(b.drop_lat), lng: Number(b.drop_lng) };
     if (await stepAlongRoad(d.user_id, b, here, target)) {
       chosen.delete(b.id);
       const k = (await one('SELECT outcome, care_steps FROM simulated_cases WHERE booking_id = ?', [b.id])) || {};
       await call(d.user_id, 'POST', `/bookings/${b.id}/complete`, {
-        description: k.outcome || 'Patient taken to hospital in a stable condition.',
+        description: k.outcome || (isPet(b.category_code) ? 'Pet reached the vet clinic with its owner.' : 'Patient taken to hospital in a stable condition.'),
         treatment_given: (k.care_steps || []).join('. '),
-        hospital_name: b.drop_address || own?.name || 'Nearest hospital',
+        hospital_name: b.drop_address || own?.name || (isPet(b.category_code) ? 'Nearest vet clinic' : 'Nearest hospital'),
       });
     }
   }

@@ -2,15 +2,13 @@
  * The logged-in person's own profile: details, photo, medical card, emergency contact, password, ride stats.
  */
 const router = require('express').Router();
-const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const { query, one } = require('../config/db');
 const { requireAuth, loadUser, signToken } = require('../middleware/auth');
 const { HttpError, ah, optStr } = require('../utils');
 
 const { medicalFields, phoneOrNull } = require('../services/medical');
-
-const MAX_PHOTO = 300 * 1024;
+const { parsePhoto } = require('../services/photo');
 
 router.use(requireAuth);
 
@@ -52,17 +50,8 @@ router.patch('/', ah(async (req, res) => {
   res.json({ user: await loadUser(req.user.id) });
 }));
 
-/** Photo arrives as a data URL; only real JPEG, PNG or WebP files are kept. */
 router.put('/avatar', ah(async (req, res) => {
-  const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(String(req.body.image || ''));
-  if (!m) throw new HttpError(400, 'Choose a JPEG, PNG or WebP photo');
-  const buf = Buffer.from(m[2], 'base64');
-  if (buf.length > MAX_PHOTO) throw new HttpError(413, 'Photo is too large (max 300 KB)');
-  const type = buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff ? 'image/jpeg'
-    : buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) ? 'image/png'
-      : buf.subarray(0, 4).toString() === 'RIFF' && buf.subarray(8, 12).toString() === 'WEBP' ? 'image/webp' : null;
-  if (!type) throw new HttpError(400, 'That file is not a photo');
-  const key = crypto.randomBytes(12).toString('hex');
+  const { buf, type, key } = parsePhoto(req.body.image);
   await query('UPDATE users SET avatar = ?, avatar_type = ?, avatar_key = ? WHERE id = ?', [buf, type, key, req.user.id]);
   res.json({ user: await loadUser(req.user.id) });
 }));
@@ -86,11 +75,12 @@ router.post('/password', ah(async (req, res) => {
   res.json({ ok: true, token: signToken(req.user.id) });
 }));
 
-/** Served without login so <img> tags work; the URL is an unguessable random key. */
+/** People's and pets' photos. Served without login so <img> tags work; the URL is an unguessable random key. */
 const photos = require('express').Router();
 photos.get('/:key', ah(async (req, res) => {
   const row = /^[0-9a-f]{24}$/.test(req.params.key)
-    && (await one('SELECT avatar, avatar_type FROM users WHERE avatar_key = ?', [req.params.key]));
+    && ((await one('SELECT avatar, avatar_type FROM users WHERE avatar_key = ?', [req.params.key]))
+      || (await one('SELECT photo AS avatar, photo_type AS avatar_type FROM pets WHERE photo_key = ?', [req.params.key])));
   if (!row) return res.status(404).json({ error: 'Not found' });
   res.set({ 'Content-Type': row.avatar_type, 'Cache-Control': 'private, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' });
   res.send(row.avatar);

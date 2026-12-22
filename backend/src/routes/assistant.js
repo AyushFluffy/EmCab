@@ -30,7 +30,7 @@ router.post('/', ah(async (req, res) => {
 
   const b = await one(
     `SELECT b.status, c.name FROM bookings b JOIN service_categories c ON c.id = b.category_id
-      WHERE b.citizen_id = ? AND b.status IN ('searching','accepted','arrived','picked_up') LIMIT 1`,
+      WHERE b.citizen_id = ? AND c.for_pets = 0 AND b.status IN ('searching','accepted','arrived','picked_up') LIMIT 1`,
     [req.user.id]
   );
   const context = b

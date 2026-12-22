@@ -8,12 +8,14 @@ export const hospitalLabel = (h) => (h.area && !h.name.toLowerCase().includes(h.
 /**
  * Choose the destination hospital from the Bengaluru list: nearest suitable ones first, or search
  * by name, area or pincode. `value` is the chosen hospital (or null); onPick(h) sets it.
+ * With `vet` it lists vet clinics instead (give it a different key, so the two lists never mix).
  */
-export default function HospitalPicker({ pickup, value, onPick, auto }) {
+export default function HospitalPicker({ pickup, value, onPick, auto, vet = false }) {
   const [q, setQ] = useState('');
   const [list, setList] = useState([]);
   const [open, setOpen] = useState(false);
   const [err, setErr] = useState(null);
+  const place = vet ? 'vet clinic' : 'hospital';
   const lat = pickup?.lat;
   const lng = pickup?.lng;
 
@@ -21,11 +23,12 @@ export default function HospitalPicker({ pickup, value, onPick, auto }) {
     if (lat == null) return undefined;
     const t = setTimeout(() => {
       const params = new URLSearchParams({ lat, lng });
+      if (vet) params.set('kind', 'vet');
       if (q.trim()) params.set('q', q.trim());
       get(`/hospitals?${params}`).then((d) => { setList(d.hospitals); setErr(null); }).catch((e) => setErr(e.message));
     }, q ? 250 : 0);
     return () => clearTimeout(t);
-  }, [lat, lng, q]);
+  }, [lat, lng, q, vet]);
 
   // Suggest the best nearby hospital until the person picks one themselves (only within 30 km).
   const near = !q && list[0] && list[0].distance_km <= SUGGEST_KM ? list[0] : null;
@@ -35,7 +38,7 @@ export default function HospitalPicker({ pickup, value, onPick, auto }) {
   }, [auto, near, value, q, list, onPick]);
   const far = !q && list.length > 0 && !near;
 
-  if (!pickup) return <div className="muted tiny">Set the pickup first to see nearby hospitals.</div>;
+  if (!pickup) return <div className="muted tiny">Set the pickup first to see nearby {place}s.</div>;
 
   return (
     <div className="hosp-picker">
@@ -43,16 +46,16 @@ export default function HospitalPicker({ pickup, value, onPick, auto }) {
         <div className="hosp-chosen">
           <div className="grow">
             <b>{hospitalLabel(value)}</b>
-            <div className="muted tiny"><HospMeta h={value} />{auto ? ' · suggested, nearest suitable' : ''}</div>
+            <div className="muted tiny"><HospMeta h={value} />{auto ? vet ? ' · suggested' : ' · suggested, nearest suitable' : ''}</div>
           </div>
           <button type="button" className="btn-link" onClick={() => setOpen(true)}>Change</button>
         </div>
       )}
       {(!value || open) && (
         <>
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search hospital, area or pincode" autoFocus={open} />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={vet ? 'Search vet clinic by name' : 'Search hospital, area or pincode'} autoFocus={open} />
           {err && <div className="text-red tiny">{err}</div>}
-          {far && <div className="muted tiny">The hospital list covers Bengaluru; the nearest is {list[0].distance_km} km away. Pin the place on the map instead, or choose one below.</div>}
+          {far && <div className="muted tiny">The {place} list covers Bengaluru; the nearest is {list[0].distance_km} km away. Pin the place on the map instead, or choose one below.</div>}
           <div className="hosp-list">
             {list.map((h) => (
               <button type="button" key={h.id} className={`hosp-row ${value?.id === h.id ? 'on' : ''}`} onClick={() => { onPick(h, false); setOpen(false); setQ(''); }}>
@@ -62,8 +65,9 @@ export default function HospitalPicker({ pickup, value, onPick, auto }) {
                 </span>
               </button>
             ))}
-            {list.length === 0 && <div className="muted tiny">No hospital found{q ? ` for “${q}”` : ' nearby'}.</div>}
+            {list.length === 0 && <div className="muted tiny">No {place} found{q ? ` for “${q}”` : ' nearby'}.</div>}
           </div>
+          {vet && <div className="muted tiny">Clinics from © OpenStreetMap contributors. Call or check the hours before you go.</div>}
           {open && <button type="button" className="btn-link tiny" onClick={() => { setOpen(false); setQ(''); }}>Cancel</button>}
         </>
       )}
@@ -76,6 +80,7 @@ function HospMeta({ h }) {
     <>
       {h.distance_km != null && `${h.distance_km} km`}
       {h.area && ` · ${h.area}`}
+      {h.kind === 'vet' && h.phone && ` · 📞 ${h.phone}`}
       {h.emergency && <span className="chip chip-completed hosp-chip">Emergency</span>}
       {h.speciality && <span className="hosp-spec"> · {h.speciality.length > 40 ? `${h.speciality.slice(0, 40)}…` : h.speciality}</span>}
       {!h.for_ambulance && <span className="chip chip-cancelled hosp-chip">Not for emergencies</span>}

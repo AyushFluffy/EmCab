@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import MapView from '../components/MapView';
 import HospitalPicker, { hospitalLabel } from '../components/HospitalPicker';
 import { get, post } from '../lib/api';
 import { getCurrentPosition } from '../lib/geo';
-import { band, coord, inr, CATEGORY_ICON } from '../lib/format';
+import { band, coord, inr, wordsFor, BEST_FOR, PET } from '../lib/format';
+import { PetPhoto, petLine } from '../components/PetBits';
+import Vehicle from '../components/Vehicle';
 
 export default function Book() {
   const nav = useNavigate();
@@ -18,6 +20,12 @@ export default function Book() {
   const [hospital, setHospital] = useState(null); // chosen from the list (null = own pin or none)
   const [autoHospital, setAutoHospital] = useState(true); // still the suggestion, not the person's choice
   const [notes, setNotes] = useState(fromChat?.notes || '');
+  const [pets, setPets] = useState(!!fromChat?.pets); // booking for a dog or cat instead of a person
+  const [petType, setPetType] = useState(null);
+  const [petName, setPetName] = useState('');
+  const [myPets, setMyPets] = useState([]); // saved profiles
+  const [petId, setPetId] = useState(null); // the one travelling, or null for a pet that isn't saved
+  const [petTrip, setPetTrip] = useState(null); // a pet trip already on its way
   const [cats, setCats] = useState([]);
   const [estimates, setEstimates] = useState({});
   const [selected, setSelected] = useState(null);
@@ -30,18 +38,31 @@ export default function Book() {
   const [nearby, setNearby] = useState([]);
   const [route, setRoute] = useState(null); // road from pickup to hospital
 
-  // Redirect if there is already an active booking.
+  // Redirect if a person's trip is active. A pet's trip must not stop someone booking an ambulance.
   useEffect(() => {
-    get('/bookings/active').then(({ booking }) => booking && nav(`/booking/${booking.id}`, { replace: true })).catch(() => {});
+    get('/bookings/active').then(({ booking }) => {
+      if (booking?.for_pets) setPetTrip(booking);
+      else if (booking) nav(`/booking/${booking.id}`, { replace: true });
+    }).catch(() => {});
+    get('/pets').then((d) => {
+      setMyPets(d.pets);
+      const want = d.pets.find((p) => p.id === fromChat?.petId) || (d.pets.length === 1 ? d.pets[0] : null);
+      setPetId(want?.id ?? null);
+    }).catch(() => {});
     get('/categories').then((d) => setCats(d.categories)).catch((e) => setErr(e.message));
     get('/config').then((c) => { setDemo(!!c.demo_mode); setTransferFee(c.hospital_transfer_fee); }).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nav]);
 
   useEffect(() => {
     if (!fromChat?.service) return;
     const c = cats.find((x) => x.code === fromChat.service);
-    if (c) setSelected(c.id);
+    if (c) {
+      switchTo(!!c.for_pets);
+      setSelected(c.id);
+    }
     if (fromChat.notes) setNotes(fromChat.notes);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fromChat, cats]);
 
   // Lets SOS use this pin if GPS fails.
@@ -72,7 +93,7 @@ export default function Book() {
     let stop = false;
     const load = () =>
       post('/bookings/estimate', {
-        pickup_lat: pickup.lat, pickup_lng: pickup.lng, drop_lat: drop?.lat, drop_lng: drop?.lng,
+        pickup_lat: pickup.lat, pickup_lng: pickup.lng, drop_lat: drop?.lat, drop_lng: drop?.lng, for_pets: pets,
       })
         .then(({ estimates, nearby_drivers, route: r }) => {
           if (stop) return;
@@ -88,7 +109,7 @@ export default function Book() {
       stop = true;
       clearInterval(t);
     };
-  }, [pickup, drop, demo]);
+  }, [pickup, drop, demo, pets]);
 
   const pickHospital = useCallback((h, suggested) => {
     setHospital(h);
@@ -96,6 +117,13 @@ export default function Book() {
     setDrop(h ? { lat: h.lat, lng: h.lng } : null);
     setDropAddress(h ? hospitalLabel(h) : '');
   }, []);
+  const switchTo = (toPets) => {
+    if (toPets === pets) return;
+    setPets(toPets);
+    setSelected(null);
+    setNearby([]);
+    pickHospital(null, true); // hospitals and vet clinics are separate lists
+  };
   // A destination pinned on the map instead of a listed hospital.
   const pinDrop = (lat, lng) => {
     setDrop({ lat, lng });
@@ -131,10 +159,10 @@ export default function Book() {
   const markers = useMemo(
     () => [
       pickup && { id: 'pickup', kind: 'pickup', label: 'P', ...pickup, draggable: true },
-      drop && { id: 'drop', kind: 'drop', label: 'H', ...drop, draggable: true },
-      ...nearby.map((n, i) => ({ id: `nd${i}-${n.category_code}`, kind: 'driver', emoji: CATEGORY_ICON[n.category_code], lat: n.lat, lng: n.lng })),
+      drop && { id: 'drop', kind: 'drop', label: pets ? 'V' : 'H', ...drop, draggable: true },
+      ...nearby.map((n, i) => ({ id: `nd${i}-${n.category_code}`, kind: 'driver', vehicle: n.category_code, lat: n.lat, lng: n.lng })),
     ].filter(Boolean),
-    [pickup, drop, nearby]
+    [pickup, drop, nearby, pets]
   );
 
   const book = async () => {
@@ -147,6 +175,7 @@ export default function Book() {
         pickup_lat: pickup.lat, pickup_lng: pickup.lng, pickup_address: pickupAddress,
         drop_lat: drop?.lat, drop_lng: drop?.lng, drop_address: dropAddress,
         patient_notes: notes,
+        ...(pets && (petId ? { pet_id: petId } : { pet_type: petType, pet_name: petName })),
       });
       nav(`/booking/${booking.id}`);
     } catch (e) {
@@ -158,6 +187,8 @@ export default function Book() {
 
   const sel = cats.find((c) => c.id === selected);
   const selEst = estimates[selected];
+  const { place, Who } = wordsFor(pets ? 'PET_' : '');
+  const ready = pickup && selected && (!pets || petId || petType);
 
   return (
     <div className="split">
@@ -172,11 +203,17 @@ export default function Book() {
         onDragEnd={onDragEnd}
       />
       <aside className="sheet">
-        <h2 className="sheet-title">Where do you need help?</h2>
+        <h2 className="sheet-title">{pets ? 'Where is your pet?' : 'Where do you need help?'}</h2>
+        <div className="segmented" role="group" aria-label="Who is this for?">
+          <button className={pets ? '' : 'on'} aria-pressed={!pets} onClick={() => switchTo(false)}>🧑 For a person</button>
+          <button className={pets ? 'on' : ''} aria-pressed={pets} onClick={() => switchTo(true)}>🐾 For a pet</button>
+        </div>
+        {petTrip && <div className="hint">🐾 Your {petTrip.category_name} is on its way. <Link to={`/booking/${petTrip.id}`}>Track it</Link></div>}
         {demo && (
           <div className="demo-banner">🧪 <b>Demo mode</b> — simulated drivers appear around your pickup and complete the trip automatically.</div>
         )}
 
+        <h3 className="sheet-sub step"><span>1</span>Pickup and {place}</h3>
         <div className="segmented">
           <button className={mode === 'gps' ? 'on' : ''} onClick={() => { setMode('gps'); setPinFor('pickup'); }}>📡 Auto (GPS)</button>
           <button className={mode === 'manual' ? 'on' : ''} onClick={() => { setMode('manual'); setPinFor('pickup'); }}>📌 Manual pin</button>
@@ -195,7 +232,7 @@ export default function Book() {
           </div>
         )}
         {mode === 'manual' && (
-          <div className="hint">Tap the map to place the <b>{pinFor === 'drop' ? 'hospital (blue)' : 'pickup (red)'}</b> pin. Drag pins to fine-tune.</div>
+          <div className="hint">Tap the map to place the <b>{pinFor === 'drop' ? `${place} (blue)` : 'pickup (red)'}</b> pin. Drag pins to fine-tune.</div>
         )}
 
         <div className="point-row">
@@ -208,14 +245,14 @@ export default function Book() {
         <div className="point-row">
           <span className="dot dot-blue" />
           <div className="grow">
-            <div className="muted tiny hosp-label">Hospital</div>
+            <div className="muted tiny hosp-label">{pets ? 'Vet clinic' : 'Hospital'}</div>
             {drop && !hospital ? (
               <input value={dropAddress} onChange={(e) => setDropAddress(e.target.value)} placeholder="Name of this place (optional)" />
             ) : (
-              <HospitalPicker pickup={pickup} value={hospital} onPick={pickHospital} auto={autoHospital} />
+              <HospitalPicker key={place} vet={pets} pickup={pickup} value={hospital} onPick={pickHospital} auto={autoHospital} />
             )}
             <div className="muted tiny">
-              {drop && <><button className="btn-link" onClick={clearDrop}>No hospital</button> · </>}
+              {drop && <><button className="btn-link" onClick={clearDrop}>No {place}</button> · </>}
               {!drop && !autoHospital && pickup && <><button className="btn-link" onClick={() => setAutoHospital(true)}>Suggest nearest</button> · </>}
               <button className={`btn-link ${pinFor === 'drop' ? 'text-red' : ''}`} onClick={() => setPinFor(pinFor === 'drop' ? 'pickup' : 'drop')}>
                 {pinFor === 'drop' ? 'Tap the map to set the place… (cancel)' : 'Pin another place on the map'}
@@ -224,19 +261,23 @@ export default function Book() {
           </div>
         </div>
 
-        {route && <div className="hint">🛣️ {route.km} km {route.approximate ? 'in a straight line (road route unavailable)' : 'by road'} from pickup to hospital</div>}
+        {route && <div className="hint">🛣️ {route.km} km {route.approximate ? 'in a straight line (road route unavailable)' : 'by road'} from pickup to {place}</div>}
 
-        <h3 className="sheet-sub">Choose a service</h3>
+        <h3 className="sheet-sub step"><span>2</span>Choose a service</h3>
+        {pets
+          ? <p className="muted small step-note">You ride along with your pet. <b>SOS</b> is for people only.</p>
+          : <p className="muted small step-note">Not sure which one? Press <b>SOS</b> and the nearest equipped ambulance comes to you.</p>}
         <div className="service-list">
-          {cats.map((c) => {
+          {cats.filter((c) => !!c.for_pets === pets).map((c) => {
             const e = estimates[c.id];
             return (
-              <button key={c.id} className={`service-row ${selected === c.id ? 'on' : ''}`} onClick={() => setSelected(c.id)} disabled={!pickup}>
-                <span className="service-row-icon">{CATEGORY_ICON[c.code] || '🚑'}</span>
+              <button key={c.id} className={`service-row ${selected === c.id ? 'on' : ''}`} onClick={() => setSelected(c.id)} disabled={!pickup} aria-pressed={selected === c.id}>
+                <span className="veh-slot"><Vehicle code={c.code} driving={selected === c.id} alert={selected === c.id} /></span>
                 <span className="grow">
                   <b>{c.name}</b>
+                  {BEST_FOR[c.code] && <span className="tiny block">{BEST_FOR[c.code]}</span>}
                   <span className="muted tiny block">
-                    {e ? (e.drivers_available ? `${e.drivers_available} nearby · ${e.eta_min} min away` : 'No driver nearby right now') : band(c)}
+                    {e ? (e.drivers_available ? `${e.drivers_available} nearby · ${e.eta_min} min away` : 'No driver nearby right now') : ''}
                   </span>
                 </span>
                 <span className="service-row-price">{e ? inr(e.estimated_fare) : band(c)}</span>
@@ -251,16 +292,43 @@ export default function Book() {
             {transferFee != null && <> If you need one afterwards, tap <b>Take me to hospital</b> and a Mini Van will come for an extra {inr(transferFee)}.</>}
           </div>
         )}
-        <label className="small">Patient notes (optional)
-          <textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="e.g. 65 y/o, breathing difficulty, 2nd floor no lift" maxLength={500} />
+        <h3 className="sheet-sub step"><span>3</span>{pets ? 'About your pet' : 'Tell the crew'}</h3>
+        {pets && myPets.length > 0 && (
+          <div className="service-list" role="group" aria-label="Which of your pets?">
+            {myPets.map((p) => (
+              <button key={p.id} className={`service-row ${petId === p.id ? 'on' : ''}`} aria-pressed={petId === p.id} onClick={() => setPetId(p.id)}>
+                <PetPhoto pet={p} size={42} />
+                <span className="grow"><b>{p.name}</b><span className="muted tiny block">{petLine(p)}</span></span>
+              </button>
+            ))}
+            <button className={`service-row ${petId ? '' : 'on'}`} aria-pressed={!petId} onClick={() => setPetId(null)}>
+              <span className="grow"><b>Another pet</b></span>
+            </button>
+          </div>
+        )}
+        {pets && !petId && (
+          <>
+            <div className="segmented three" role="group" aria-label="Which pet?">
+              {Object.entries(PET).map(([k, name]) => (
+                <button key={k} className={petType === k ? 'on' : ''} aria-pressed={petType === k} onClick={() => setPetType(k)}>{name}</button>
+              ))}
+            </div>
+            <label className="small">Pet's name (optional)
+              <input value={petName} onChange={(e) => setPetName(e.target.value)} maxLength={60} />
+            </label>
+            {myPets.length === 0 && <p className="muted small">Travel often? <Link to="/pets">Save your pet's profile</Link> and pick it next time.</p>}
+          </>
+        )}
+        <label className="small">{Who} notes (optional)
+          <textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder={pets ? 'e.g. Labrador, 28 kg, limping, nervous with strangers' : 'e.g. 65 y/o, breathing difficulty, 2nd floor no lift'} maxLength={500} />
         </label>
 
         {err && <div className="alert alert-error">{err}</div>}
         {sel && selEst && selEst.drivers_available === 0 && (
           <div className="alert alert-warn">No {sel.name} is online nearby yet. You can still book — we'll keep searching for 5 minutes.</div>
         )}
-        <button className="btn btn-red btn-block btn-lg sticky-cta" disabled={!pickup || !selected || busy} onClick={book}>
-          {busy ? 'Booking…' : sel ? `Book ${sel.name}${selEst ? ` · ${inr(selEst.estimated_fare)}` : ''}` : 'Select a service'}
+        <button className={`btn btn-red btn-block btn-lg book-cta ${ready ? 'sticky-cta' : ''}`} disabled={!ready || busy} onClick={book}>
+          {busy ? 'Booking…' : sel && pickup && !ready ? myPets.length ? 'Choose your pet' : 'Choose dog, cat or other' : sel ? `Book ${sel.name}${selEst ? ` · ${inr(selEst.estimated_fare)}` : ''}` : pickup ? 'Choose a service' : 'Set your pickup first'}
         </button>
         <p className="muted tiny center">Estimate is based on road distance, time and location. Final fare uses the actual route.</p>
       </aside>

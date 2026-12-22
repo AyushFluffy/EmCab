@@ -2,13 +2,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import MapView from '../components/MapView';
 import { Link } from 'react-router-dom';
 import { Medical, StatusChip, Stepper } from '../components/BookingBits';
+import { PetCard } from '../components/PetBits';
 import { CaseCard, SeverityChip } from '../components/CaseCard';
 import { get, patch, post } from '../lib/api';
 import { useSocketEvent, useSocketConnected } from '../lib/socket';
 import BloodRequest from '../components/BloodRequest';
 import { geoErrorMessage, kmBetween } from '../lib/geo';
 import { splitRoute } from '../lib/route';
-import { ago, coord, directionsUrl, inr, CATEGORY_ICON } from '../lib/format';
+import { ago, coord, directionsUrl, inr, isPet, petLabel, wordsFor } from '../lib/format';
+import Vehicle from '../components/Vehicle';
 
 const SEND_EVERY_MS = 3000;
 const HEARTBEAT_MS = 60000; // re-send when parked, so a still driver keeps receiving requests
@@ -251,14 +253,15 @@ export default function DriverDashboard() {
 
   const markers = useMemo(() => {
     const m = [];
-    if (driverPos) m.push({ id: 'me', kind: 'me', emoji: CATEGORY_ICON[state?.driver.category_code], ...driverPos });
+    // Wait for the profile: a marker keeps the drawing it was first given.
+    if (driverPos && state) m.push({ id: 'me', kind: 'me', vehicle: state.driver.category_code, alert: !!state.active, ...driverPos });
     if (job) {
       m.push({ id: 'pickup', kind: 'pickup', label: 'P', lat: job.pickup_lat, lng: job.pickup_lng });
-      if (job.drop_lat != null) m.push({ id: 'drop', kind: 'drop', label: 'H', lat: job.drop_lat, lng: job.drop_lng });
+      if (job.drop_lat != null) m.push({ id: 'drop', kind: 'drop', label: isPet(state?.driver.category_code) ? 'V' : 'H', lat: job.drop_lat, lng: job.drop_lng });
     }
     return m;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [driverPos?.lat, driverPos?.lng, job?.id, job?.status]);
+  }, [driverPos?.lat, driverPos?.lng, state?.driver.category_code, job?.id, job?.status]);
 
   // Centre on the driver the first time GPS locks.
   const [centerKey, setCenterKey] = useState(0);
@@ -285,6 +288,7 @@ export default function DriverDashboard() {
     const start = a.driver.along_km;
     setDrive({ tripId: a.id, routeId, points, km, start, step: 0, steps: driveSteps(km - start) });
   };
+  const { who, Who, place } = wordsFor(d.category_code);
   const today = stats?.trips.filter((t) => t.status === 'completed' && new Date(t.completed_at).toDateString() === new Date().toDateString()) || [];
 
   return (
@@ -292,7 +296,8 @@ export default function DriverDashboard() {
       <MapView className="split-map" center={driverPos} centerKey={centerKey} markers={markers} route={a ? a.route : o?.route} rider={a?.route && { id: 'me', along: a.driver?.along_km }} fitKey={fitKey} onClick={setManual} />
       <aside className="sheet">
         <div className="sheet-head">
-          <div>
+          <span className="veh-slot"><Vehicle code={d.category_code} driving={!!driving} alert={!!a} /></span>
+          <div className="grow">
             <div className="muted tiny">{d.category_name} · {d.vehicle_number}</div>
             <h2 className="sheet-title">{d.is_online ? "You're online" : "You're offline"}</h2>
           </div>
@@ -323,7 +328,7 @@ export default function DriverDashboard() {
         )}
         {d.is_online && !a && !o && (
           <div className="searching">
-            <div className="pulse" />
+            <Vehicle code={d.category_code} scale={0.7} />
             <div><b>Waiting for requests…</b><div className="muted small">You'll hear a tone when a booking comes in.</div></div>
           </div>
         )}
@@ -352,13 +357,15 @@ export default function DriverDashboard() {
               <b>{o.is_sos ? '🆘 SOS' : '🚨 New'} {o.parent_booking_id ? 'hospital transfer' : o.category_name} request</b>
               <span className={`countdown ${countdown <= 10 ? 'urgent' : ''}`}>{countdown}s</span>
             </div>
-            <CaseCard c={o.case} name={o.citizen_name} />
+            <CaseCard c={o.case} name={o.for_pets ? o.pet_name || 'Pet' : o.citizen_name} />
             <Medical m={o.medical} />
+            <PetCard p={o.pet} />
             <div className="kv">
-              {!o.case && <div><span>Patient contact</span><b>{o.citizen_name}</b></div>}
-              {offerKm != null && <div><span>Distance to patient</span><b>{offerKm.toFixed(1)} km</b></div>}
+              {!o.case && <div><span>{Who === 'Pet' ? 'Pet owner' : 'Patient contact'}</span><b>{o.citizen_name}</b></div>}
+              {offerKm != null && <div><span>Distance to {who}</span><b>{offerKm.toFixed(1)} km</b></div>}
               <div><span>Pickup</span><b>{o.pickup_address || coord({ lat: o.pickup_lat, lng: o.pickup_lng })}</b></div>
               {o.drop_address && <div><span>Destination</span><b>{o.drop_address}{offerTripKm != null ? ` (${offerTripKm.toFixed(1)} km)` : ''}</b></div>}
+              {petLabel(o) && <div><span>Pet</span><b>{petLabel(o)}</b></div>}
               {o.patient_notes && <div><span>Notes</span><b>{o.patient_notes}</b></div>}
               <div><span>Est. fare</span><b>{inr(o.estimated_fare)}</b></div>
             </div>
@@ -373,26 +380,28 @@ export default function DriverDashboard() {
           <div className="active-trip">
             <div className="sheet-head">
               <b>Trip #{a.id}{a.is_sos && <span className="text-red"> · 🆘 SOS</span>}</b>
-              <StatusChip status={a.status} onSite={a.on_site_only} />
+              <StatusChip status={a.status} onSite={a.on_site_only} pet={a.for_pets} />
             </div>
-            <Stepper status={a.status} onSite={a.on_site_only} />
+            <Stepper status={a.status} onSite={a.on_site_only} pet={a.for_pets} />
             {a.parent && <div className="hint">🏥 Hospital transfer: the patient already received first aid on the spot.</div>}
-            <CaseCard c={a.case} name={a.citizen_name} kit={a.status === 'accepted'} vitals={a.status !== 'accepted'} />
+            <CaseCard c={a.case} name={a.for_pets ? a.pet_name || 'Pet' : a.citizen_name} kit={a.status === 'accepted'} vitals={a.status !== 'accepted'} />
             <Medical m={a.medical} />
-            <BloodRequest b={a} reload={load} />
+            <PetCard p={a.pet} />
+            {!a.for_pets && <BloodRequest b={a} reload={load} />}
             <div className="kv">
-              <div><span>Patient contact</span><b>{a.citizen_name} · {a.is_simulated_patient ? 'simulated, no phone' : <a href={`tel:${a.citizen_phone}`}>{a.citizen_phone}</a>}</b></div>
+              <div><span>{Who === 'Pet' ? 'Pet owner' : 'Patient contact'}</span><b>{a.citizen_name} · {a.is_simulated_patient ? 'simulated, no phone' : <a href={`tel:${a.citizen_phone}`}>{a.citizen_phone}</a>}</b></div>
               <div><span>Pickup</span><b>{a.pickup_address || coord({ lat: a.pickup_lat, lng: a.pickup_lng })}</b></div>
               {(a.drop_address || a.drop_lat != null) && <div><span>Destination</span><b>{a.drop_address || 'Pinned on map'}</b></div>}
+              {petLabel(a) && <div><span>Pet</span><b>{petLabel(a)}</b></div>}
               {a.patient_notes && <div><span>Notes</span><b>{a.patient_notes}</b></div>}
               <div><span>Est. fare</span><b>{inr(a.estimated_fare)}</b></div>
-              {driving && a.driver?.eta_min != null && <div><span>{a.status === 'picked_up' ? 'ETA to hospital' : 'ETA to patient'}</span><b>{a.driver.eta_min} min ({a.driver.distance_km} km{a.route && !a.route.approximate ? ' by road' : ''})</b></div>}
+              {driving && a.driver?.eta_min != null && <div><span>{a.status === 'picked_up' ? `ETA to ${place}` : `ETA to ${who}`}</span><b>{a.driver.eta_min} min ({a.driver.distance_km} km{a.route && !a.route.approximate ? ' by road' : ''})</b></div>}
             </div>
             {driving && a.case && a.is_simulated_patient && (atTarget ? (
-              <div className="alert alert-ok">{a.status === 'accepted' ? 'You have reached the patient.' : `You have reached ${a.drop_address || 'the hospital'}. Finish the report to close the case.`}</div>
+              <div className="alert alert-ok">{a.status === 'accepted' ? `You have reached the ${who}.` : `You have reached ${a.drop_address || `the ${place}`}. Finish the report to close the case.`}</div>
             ) : drive ? (
               <div>
-                <div className="small"><b>Driving to {a.status === 'accepted' ? 'the patient' : 'hospital'}…</b></div>
+                <div className="small"><b>Driving to {a.status === 'accepted' ? `the ${who}` : `the ${place}`}…</b></div>
                 <div className="drive-bar"><i style={{ width: `${(drive.step / drive.steps) * 100}%` }} /></div>
                 <button className="btn-link" onClick={() => setDrive(null)}>Stop</button>
               </div>
@@ -402,7 +411,7 @@ export default function DriverDashboard() {
                 disabled={!driverPos || a.driver?.along_km == null}
                 onClick={startDrive}
               >
-                ▶ Simulate the drive to {a.status === 'accepted' ? 'the patient' : 'hospital'}
+                ▶ Simulate the drive to {a.status === 'accepted' ? `the ${who}` : `the ${place}`}
               </button>
             ))}
             {a.case && a.status !== 'accepted' && (
@@ -422,7 +431,7 @@ export default function DriverDashboard() {
               <button className="btn btn-dark btn-block btn-lg" disabled={busy} onClick={() => bookingAction(a.id, 'arrived')}>I've arrived at pickup</button>
             )}
             {a.status === 'arrived' && !a.on_site_only && (
-              <button className="btn btn-dark btn-block btn-lg" disabled={busy} onClick={() => bookingAction(a.id, 'picked-up')}>Patient on board</button>
+              <button className="btn btn-dark btn-block btn-lg" disabled={busy} onClick={() => bookingAction(a.id, 'picked-up')}>{Who} on board</button>
             )}
             {(a.status === 'picked_up' || (a.on_site_only && a.status === 'arrived')) && (
               <form
@@ -432,15 +441,15 @@ export default function DriverDashboard() {
                   bookingAction(a.id, 'complete', report);
                 }}
               >
-                <b>{a.on_site_only ? 'First-aid report' : 'Post-treatment report'}</b>
+                <b>{a.on_site_only ? 'First-aid report' : a.for_pets ? 'Trip report' : 'Post-treatment report'}</b>
                 <label>Description of condition & outcome *
                   <textarea required rows={3} value={report.description} onChange={(e) => setReport({ ...report, description: e.target.value })} />
                 </label>
                 <label>{a.on_site_only ? 'First aid given' : 'Care given en route'}
-                  <textarea rows={2} value={report.treatment_given} onChange={(e) => setReport({ ...report, treatment_given: e.target.value })} placeholder={a.on_site_only ? 'e.g. Wound cleaned and dressed, BP checked' : 'e.g. Oxygen 4 L/min, BP monitored'} />
+                  <textarea rows={2} value={report.treatment_given} onChange={(e) => setReport({ ...report, treatment_given: e.target.value })} placeholder={a.on_site_only ? 'e.g. Wound cleaned and dressed, BP checked' : a.for_pets ? 'e.g. Kept calm in a carrier, oxygen given' : 'e.g. Oxygen 4 L/min, BP monitored'} />
                 </label>
                 {!a.on_site_only && (
-                  <label>Handed over at (hospital)
+                  <label>Handed over at ({place})
                     <input value={report.hospital_name} onChange={(e) => setReport({ ...report, hospital_name: e.target.value })} />
                   </label>
                 )}

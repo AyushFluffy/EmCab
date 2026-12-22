@@ -6,13 +6,17 @@ import { SeverityChip } from './CaseCard';
 const STEPS = ['searching', 'accepted', 'arrived', 'picked_up', 'completed'];
 
 // The First-Aid Bike treats the patient on the spot, so it has no "patient on board" step.
-const label = (status, onSite) => (onSite && status === 'arrived' ? 'Giving first aid' : STATUS_LABEL[status] || status);
+const label = (status, onSite, pet) => {
+  if (onSite && status === 'arrived') return 'Giving first aid';
+  if (pet && status === 'picked_up') return 'Pet on board';
+  return STATUS_LABEL[status] || status;
+};
 
-export function StatusChip({ status, onSite = false }) {
-  return <span className={`chip chip-${status}`}>{label(status, onSite)}</span>;
+export function StatusChip({ status, onSite = false, pet = false }) {
+  return <span className={`chip chip-${status}`}>{label(status, onSite, pet)}</span>;
 }
 
-export function Stepper({ status, onSite = false }) {
+export function Stepper({ status, onSite = false, pet = false }) {
   const steps = onSite ? STEPS.filter((s) => s !== 'picked_up') : STEPS;
   const idx = steps.indexOf(status);
   if (idx < 0) return null;
@@ -21,7 +25,7 @@ export function Stepper({ status, onSite = false }) {
       {steps.map((s, i) => (
         <li key={s} className={i < idx ? 'done' : i === idx ? 'now' : ''}>
           <span />
-          <em>{label(s, onSite)}</em>
+          <em>{label(s, onSite, pet)}</em>
         </li>
       ))}
     </ol>

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { splitRoute } from '../lib/route';
+import { hasVehicle, vehicleSize, vehicleSvg } from '../lib/vehicles';
 
 /**
  * One map component, two providers:
@@ -10,7 +11,8 @@ import { splitRoute } from '../lib/route';
  *
  * Props:
  *  center      {lat,lng} initial / re-centre point (re-centres when centerKey changes)
- *  markers     [{id, lat, lng, kind: 'pickup'|'drop'|'driver'|'me', label?, draggable?}]
+ *  markers     [{id, lat, lng, kind: 'pickup'|'drop'|'driver'|'me', label?, draggable?,
+ *               vehicle?: service code to draw, alert?: flash its warning lights}]
  *  route       {id, points: [[lat,lng], …], approximate} road line to draw (dashed when it is only a straight line)
  *  rider       {id: marker id, along: km} the marker travelling on `route`; it glides along the road between GPS fixes
  *  onClick     (lat, lng) => void
@@ -20,7 +22,7 @@ import { splitRoute } from '../lib/route';
 const GKEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY;
 const COLORS = { pickup: '#E11D2E', drop: '#2563EB', driver: '#0B0B0C', me: '#0B0B0C' };
 const GLIDE_MS = 1300; // just under the time between two GPS fixes of a simulated drive
-const EMOJI = { driver: '🚑', me: '📍' };
+const VEHICLE_SCALE = 0.7;
 
 let googlePromise = null;
 function loadGoogle() {
@@ -42,8 +44,12 @@ function loadGoogle() {
 }
 
 function leafletIcon(m) {
+  if (hasVehicle(m.vehicle)) {
+    const { width, height } = vehicleSize(m.vehicle, VEHICLE_SCALE);
+    return L.divIcon({ className: '', html: `<div class="veh map-veh">${vehicleSvg(m.vehicle, VEHICLE_SCALE)}</div>`, iconSize: [width, height], iconAnchor: [width / 2, height * 0.8] });
+  }
   if (m.kind === 'driver' || m.kind === 'me') {
-    return L.divIcon({ className: '', html: `<div class="map-vehicle">${m.emoji || EMOJI[m.kind]}</div>`, iconSize: [36, 36], iconAnchor: [18, 18] });
+    return L.divIcon({ className: '', html: '<div class="map-me"></div>', iconSize: [22, 22], iconAnchor: [11, 11] });
   }
   return L.divIcon({
     className: '',
@@ -53,7 +59,20 @@ function leafletIcon(m) {
   });
 }
 
+/** The vehicle faces the way it travels: the drawing points right (east), so mirror it when going west. */
+function face(obj, fromLng, toLng) {
+  if (Math.abs(toLng - fromLng) < 0.00002) return; // north-south: keep the last direction
+  obj?.getElement?.()?.querySelector('.map-veh')?.classList.toggle('west', toLng < fromLng);
+}
+
 function googleIcon(g, m) {
+  if (hasVehicle(m.vehicle)) {
+    const { width, height } = vehicleSize(m.vehicle, VEHICLE_SCALE);
+    return {
+      url: `data:image/svg+xml,${encodeURIComponent(vehicleSvg(m.vehicle, VEHICLE_SCALE))}`,
+      scaledSize: new g.maps.Size(width, height), anchor: new g.maps.Point(width / 2, height * 0.8),
+    };
+  }
   return {
     path: g.maps.SymbolPath.CIRCLE,
     scale: m.kind === 'driver' || m.kind === 'me' ? 11 : 9,
@@ -102,6 +121,7 @@ export default function MapView({ center, markers = [], route = null, rider = nu
           provider.current = 'google';
           map.current = new g.maps.Map(el.current, {
             center: start, zoom: startZoom, disableDefaultUI: true, zoomControl: true, clickableIcons: false, gestureHandling: 'greedy',
+            colorScheme: document.documentElement.dataset.theme === 'dark' ? 'DARK' : 'LIGHT',
           });
           map.current.addListener('click', (e) => cbs.current.onClick?.(e.latLng.lat(), e.latLng.lng()));
           setReady(true);
@@ -170,10 +190,14 @@ export default function MapView({ center, markers = [], route = null, rider = nu
           });
           objs.current.set(key, obj);
         } else {
-          if (!onRoad(m)) obj.setLatLng([pos.lat, pos.lng]);
+          if (!onRoad(m)) {
+            face(obj, obj.getLatLng().lng, pos.lng);
+            obj.setLatLng([pos.lat, pos.lng]);
+          }
           if (m.draggable) obj.dragging?.enable();
           else obj.dragging?.disable();
         }
+        obj.getElement()?.querySelector('.map-veh')?.classList.toggle('flashing', !!m.alert);
       }
     }
     for (const [key, obj] of objs.current) {
@@ -208,11 +232,15 @@ export default function MapView({ center, markers = [], route = null, rider = nu
     if (!ready || !route || rider?.along == null) return undefined;
     const r = ride.current;
     const to = rider.along;
+    const marker = () => [...objs.current].find(([key]) => key.startsWith(`${rider.id}:`))?.[1];
     const place = (along) => {
       const { at, ahead } = splitRoute(route.points, along);
-      const obj = [...objs.current].find(([key]) => key.startsWith(`${rider.id}:`))?.[1];
+      const obj = marker();
       if (provider.current === 'google') obj?.setPosition({ lat: at[0], lng: at[1] });
       else obj?.setLatLng(at);
+      // Look a little way ahead, so small bends do not flip it back and forth.
+      const near = splitRoute(route.points, along + 0.06).at;
+      face(obj, at[1], near[1]);
       lines.current?.ahead.set(ahead);
       r.along = along;
     };
@@ -223,6 +251,11 @@ export default function MapView({ center, markers = [], route = null, rider = nu
       place(to);
       return undefined;
     }
+    // Wheels turn while it moves; they stop if no new position arrives for a moment.
+    const el = marker()?.getElement?.()?.querySelector('.map-veh');
+    el?.classList.add('driving');
+    clearTimeout(r.parked);
+    r.parked = setTimeout(() => el?.classList.remove('driving'), GLIDE_MS + 900);
     const start = performance.now();
     const step = (now) => {
       const f = Math.min(1, Math.max(0, now - start) / GLIDE_MS);

@@ -4,6 +4,7 @@ const { haversineKm, etaMinutes, round2 } = require('./pricing');
 const { tripProgress, legView } = require('./routing');
 const { HttpError } = require('../utils');
 const { avatarUrl } = require('../middleware/auth');
+const { petById } = require('./pets');
 
 /** The First-Aid Bike treats the patient on the spot and never transports them. */
 const BIKE = 'FIRST_AID_BIKE';
@@ -13,7 +14,7 @@ const ACTIVE = ['searching', 'accepted', 'arrived', 'picked_up'];
 /** Full booking detail as seen by citizen/driver/admin. */
 async function getBookingDetail(id) {
   const b = await one(
-    `SELECT b.*, c.name AS category_name, c.code AS category_code, c.avg_speed_kmh, c.min_fare, c.max_fare,
+    `SELECT b.*, c.name AS category_name, c.code AS category_code, c.avg_speed_kmh, c.min_fare, c.max_fare, c.for_pets,
             cu.full_name AS citizen_name, cu.phone AS citizen_phone, cu.avatar_key AS citizen_avatar_key, cu.email LIKE ? AS is_simulated_patient,
             TIMESTAMPDIFF(SECOND, b.offered_at, NOW()) AS offer_age_sec,
             TIMESTAMPDIFF(MINUTE, b.completed_at, NOW()) AS completed_age_min
@@ -26,18 +27,22 @@ async function getBookingDetail(id) {
   if (!b) return null;
   b.is_simulated_patient = !!b.is_simulated_patient;
   b.is_sos = !!b.is_sos;
+  b.for_pets = !!b.for_pets;
   b.citizen_avatar_url = avatarUrl(b.citizen_avatar_key);
   delete b.citizen_avatar_key;
   b.is_active = ACTIVE.includes(b.status);
   // The patient's medical card and emergency contact, only while help is on the way.
+  // Not on pet trips: the card is the owner's own, and the pet's driver has no need for it.
   b.medical = null;
-  if (b.is_active) {
+  if (b.is_active && !b.for_pets) {
     const m = await one(
       `SELECT blood_group, allergies, medical_conditions, emergency_contact_name, emergency_contact_phone FROM users WHERE id = ?`,
       [b.citizen_id]
     );
     if (Object.values(m).some((v) => v)) b.medical = m;
   }
+  // The saved pet's profile, for its driver, also only during the trip.
+  b.pet = b.is_active && b.pet_id ? await petById(b.pet_id) : null;
 
   b.driver = null;
   b.route = null;

@@ -27,7 +27,14 @@ server.listen(0, async () => {
   try {
     process.env.ANTHROPIC_BASE_URL = `http://127.0.0.1:${server.address().port}`;
     process.env.ANTHROPIC_API_KEY = 'test-key';
-    const { ask } = require('../src/services/firstAid');
+    const { ask, fromGuide } = require('../src/services/firstAid');
+    for (const t of ['my dog was hit by a scooter and is bleeding', 'cat is not breathing well', 'my puppy ate chocolate', 'injured dog on the road']) {
+      assert.equal(fromGuide(t).service, 'PET_AMBULANCE', t);
+    }
+    for (const t of ['a dog bit my son', 'dog bite wound', 'I fell while walking my dog and broke my leg', 'my dog is fine but my father has chest pain', 'chest pain']) {
+      assert.notEqual(fromGuide(t).service, 'PET_AMBULANCE', t);
+    }
+    ok('a hurt pet gets a Pet Ambulance; a person hurt by or near a pet still gets human first aid');
     const q = [{ role: 'user', text: 'my father has chest pain' }];
 
     reply = message(JSON.stringify({ reply: 'Sit him down.', steps: ['Tap SOS.'], level: 'emergency', service: 'FULL_SCALE' }));

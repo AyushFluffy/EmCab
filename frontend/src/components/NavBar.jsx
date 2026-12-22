@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { useAuth, homeFor } from '../lib/auth';
+import { useTheme } from '../lib/theme';
 import Avatar from './Avatar';
 
 export default function NavBar() {
   const { user, signOut, switchRole } = useAuth();
   const nav = useNavigate();
+  const [theme, toggleTheme] = useTheme();
   const [err, setErr] = useState(null);
   const [busy, setBusy] = useState(false);
 
@@ -32,17 +34,17 @@ export default function NavBar() {
       <nav className="topnav">
         {user ? (
           <>
-            {user.is_admin && <NavLink to="/admin">Admin</NavLink>}
+            {user.is_admin && <NavLink to="/admin" className="nav-page">Admin</NavLink>}
             {user.active_role === 'citizen' && (
               <>
-                <NavLink to="/book">Book</NavLink>
-                <NavLink to="/history">History</NavLink>
+                <NavLink to="/book" className="nav-page">Book</NavLink>
+                <NavLink to="/history" className="nav-page">History</NavLink>
               </>
             )}
             {user.active_role === 'driver' && (
               <>
-                <NavLink to="/driver" end>Drive</NavLink>
-                <NavLink to="/driver/trips">Trips</NavLink>
+                <NavLink to="/driver" end className="nav-page">Drive</NavLink>
+                <NavLink to="/driver/trips" className="nav-page">Trips</NavLink>
               </>
             )}
             {user.driver ? (
@@ -63,9 +65,16 @@ export default function NavBar() {
         ) : (
           <>
             <NavLink to="/login">Log in</NavLink>
-            <Link to="/register" className="btn btn-sm btn-dark">Sign up</Link>
+            <Link to="/register" className="btn btn-sm btn-red">Sign up</Link>
           </>
         )}
+        <button className="theme-btn" onClick={toggleTheme} aria-label={theme === 'dark' ? 'Use light mode' : 'Use dark mode'} title={theme === 'dark' ? 'Light mode' : 'Dark mode'}>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            {theme === 'dark'
+              ? <path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.400 1.400M17.600 17.600L19 19M19 5l-1.400 1.400M6.400 17.600L5 19" />
+              : <path d="M20 14.500A8.500 8.500 0 0 1 9.500 4 8.500 8.500 0 1 0 20 14.500z" />}
+          </svg>
+        </button>
       </nav>
       {err && <div className="toast toast-error">{err}</div>}
     </header>

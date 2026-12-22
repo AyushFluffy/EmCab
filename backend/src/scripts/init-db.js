@@ -12,10 +12,11 @@ const config = require('../config/env');
   const c = await mysql.createConnection({ ...conn, multipleStatements: true });
   const dbDir = path.join(__dirname, '../../../database');
   const rename = (sql) => sql.replace(/\bemcab\b/g, database); // honour a custom DB_NAME
-  for (const file of ['schema.sql', 'seed.sql']) {
+  const run = async (file) => {
     await c.query(rename(fs.readFileSync(path.join(dbDir, file), 'utf8')));
     console.log(`✓ ran database/${file}`);
-  }
+  };
+  await run('schema.sql');
   // Upgrade older databases (only adds columns that are missing).
   const addColumn = async (name, ddl, table = 'bookings') => {
     const [cols] = await c.query(
@@ -26,6 +27,12 @@ const config = require('../config/env');
     await c.query(`ALTER TABLE \`${database}\`.${table} ${ddl}`);
     console.log(`✓ added ${table}.${name}`);
   };
+  await addColumn('for_pets', 'ADD COLUMN for_pets TINYINT(1) NOT NULL DEFAULT 0', 'service_categories');
+  await run('seed.sql'); // after the upgrade: the services list uses for_pets
+  await addColumn('pet_type', "ADD COLUMN pet_type ENUM('dog','cat','other') NULL AFTER patient_notes");
+  await addColumn('pet_name', 'ADD COLUMN pet_name VARCHAR(60) NULL AFTER pet_type');
+  await addColumn('pet_id', `ADD COLUMN pet_id INT NULL AFTER pet_name, ADD FOREIGN KEY (pet_id) REFERENCES \`${database}\`.pets(id) ON DELETE SET NULL`);
+  await addColumn('kind', "ADD COLUMN kind ENUM('human','vet') NOT NULL DEFAULT 'human' AFTER id", 'hospitals');
   await addColumn('flat_fare', 'ADD COLUMN flat_fare DECIMAL(10,2) NULL AFTER change_fee');
   await addColumn(
     'parent_booking_id',
@@ -49,14 +56,16 @@ const config = require('../config/env');
   await addColumn('status', `ADD COLUMN status ENUM('offered','donated','not_needed') NOT NULL DEFAULT 'offered' AFTER donor_id`, 'blood_responses');
   await addColumn('marked_at', 'ADD COLUMN marked_at DATETIME NULL AFTER status', 'blood_responses');
   await addColumn('payout_id', 'ADD COLUMN payout_id INT NULL AFTER final_fare, ADD INDEX idx_bookings_payout (driver_id, payout_id)');
-  // Hospitals: replace the whole list from database/hospitals.json (bookings keep their own copy of the name).
-  const hospitals = JSON.parse(fs.readFileSync(path.join(dbDir, 'hospitals.json'), 'utf8'));
-  const cols = ['name', 'type', 'speciality', 'emergency', 'beds', 'phone', 'website', 'address', 'area', 'pincode', 'lat', 'lng', 'priority'];
+  // Hospitals and vet clinics: replace the whole list from the two JSON files (bookings keep their own copy of the name).
+  const list = (file, kind) => JSON.parse(fs.readFileSync(path.join(dbDir, file), 'utf8')).map((h) => ({ ...h, kind }));
+  const hospitals = list('hospitals.json', 'human');
+  const vets = list('vets.json', 'vet');
+  const cols = ['kind', 'name', 'type', 'speciality', 'emergency', 'beds', 'phone', 'website', 'address', 'area', 'pincode', 'lat', 'lng', 'priority'];
   await c.beginTransaction();
   await c.query('DELETE FROM hospitals');
-  await c.query(`INSERT INTO hospitals (${cols.join(',')}) VALUES ?`, [hospitals.map((h) => cols.map((k) => h[k] ?? null))]);
+  await c.query(`INSERT INTO hospitals (${cols.join(',')}) VALUES ?`, [[...hospitals, ...vets].map((h) => cols.map((k) => h[k] ?? null))]);
   await c.commit();
-  console.log(`✓ loaded ${hospitals.length} hospitals`);
+  console.log(`✓ loaded ${hospitals.length} hospitals and ${vets.length} vet clinics`);
   await c.end();
   console.log(`Database "${database}" is ready.`);
 })().catch((e) => {

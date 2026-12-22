@@ -9,6 +9,15 @@ const matching = require('../services/matching');
 const { emitToUser } = require('../services/realtime');
 const { getBookingDetail, loadAuthorized, BIKE } = require('../services/bookingView');
 const hospitals = require('../services/hospitals');
+const { PET_TYPES, ownPet } = require('../services/pets');
+
+/** Which animal is travelling: a saved pet, or just its type and name. Ignored on services for people. */
+async function petDetails(category, body, ownerId) {
+  if (!category.for_pets) return {};
+  if (body.pet_id) return ownPet(body.pet_id, ownerId);
+  if (!PET_TYPES.includes(body.pet_type)) throw new HttpError(400, 'Choose your pet: dog, cat or other');
+  return { type: body.pet_type, name: optStr(body.pet_name, 60) };
+}
 
 /** No destination given: head for the best hospital near the pickup (none if it is outside Bengaluru). */
 async function defaultHospital(pickup) {
@@ -89,8 +98,9 @@ router.post('/estimate', requireCitizen, ah(async (req, res) => {
   if (req.body.category_id) {
     return res.json(await estimateFor(await getCategory(req.body.category_id), pickup, drop, req.user.id));
   }
-  // No category given: estimate every active category (used by the service picker).
-  const cats = await query('SELECT * FROM service_categories WHERE is_active = 1 ORDER BY sort_order');
+  // No category given: estimate every service for people, or for pets (used by the service picker).
+  const forPets = req.body.for_pets ? 1 : 0;
+  const cats = await query('SELECT * FROM service_categories WHERE is_active = 1 AND for_pets = ? ORDER BY sort_order', [forPets]);
   const { estimates, route } = await estimatesFor(cats, pickup, drop, req.user.id);
   // Positions of online drivers nearby, to draw on the map (like ride-hailing apps).
   const dist = pricing.SQL_DISTANCE('d.current_lat', 'd.current_lng');
@@ -98,9 +108,9 @@ router.post('/estimate', requireCitizen, ah(async (req, res) => {
     `SELECT d.current_lat AS lat, d.current_lng AS lng, c.code AS category_code, ${dist} AS distance_km
        FROM drivers d JOIN users u ON u.id = d.user_id JOIN service_categories c ON c.id = d.category_id
       WHERE d.is_online = 1 AND u.active_role = 'driver' AND d.user_id <> ?
-        AND d.location_updated_at >= NOW() - INTERVAL ? SECOND
+        AND d.location_updated_at >= NOW() - INTERVAL ? SECOND AND c.for_pets = ?
      HAVING distance_km <= 10 ORDER BY distance_km LIMIT 20`,
-    [pickup.lat, pickup.lat, pickup.lng, req.user.id, config.locationFreshSec]
+    [pickup.lat, pickup.lat, pickup.lng, req.user.id, config.locationFreshSec, forPets]
   );
   res.json({
     estimates,
@@ -109,22 +119,25 @@ router.post('/estimate', requireCitizen, ah(async (req, res) => {
   });
 }));
 
-const activeBooking = (userId) => one(
-  `SELECT id FROM bookings WHERE citizen_id = ? AND status IN ('searching','accepted','arrived','picked_up')`,
-  [userId]
+/** A person's trip in progress. Pet trips are counted apart, so a pet's auto never blocks an ambulance or SOS. */
+const activeBooking = (userId, forPets = false) => one(
+  `SELECT b.id FROM bookings b JOIN service_categories c ON c.id = b.category_id
+    WHERE b.citizen_id = ? AND c.for_pets = ? AND b.status IN ('searching','accepted','arrived','picked_up')`,
+  [userId, forPets ? 1 : 0]
 );
 
 /** Save a booking and offer it to the nearest driver. */
-async function createBooking(user, { category, mode, pickup, drop, pickupAddress, dropAddress, notes, sos = false }) {
+async function createBooking(user, { category, mode, pickup, drop, pickupAddress, dropAddress, notes, pet = {}, sos = false }) {
   // SOS: don't hold the call up for routing; the price uses road distance again when a driver accepts.
   const est = await estimateFor(category, pickup, drop, user.id, sos ? 1000 : undefined);
   const r = await query(
     `INSERT INTO bookings (citizen_id, category_id, location_mode, pickup_lat, pickup_lng, pickup_address,
-                           drop_lat, drop_lng, drop_address, patient_notes, estimated_km, estimated_fare, is_sos)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+                           drop_lat, drop_lng, drop_address, patient_notes, pet_type, pet_name, pet_id, estimated_km, estimated_fare, is_sos)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     [
       user.id, category.id, mode, pickup.lat, pickup.lng, optStr(pickupAddress),
-      drop?.lat ?? null, drop?.lng ?? null, optStr(dropAddress), optStr(notes, 500), est.km, est.estimated_fare, sos ? 1 : 0,
+      drop?.lat ?? null, drop?.lng ?? null, optStr(dropAddress), optStr(notes, 500), pet.type ?? null, pet.name ?? null, pet.id ?? null,
+      est.km, est.estimated_fare, sos ? 1 : 0,
     ]
   );
   await matching.offerNext(r.insertId);
@@ -141,13 +154,14 @@ router.post('/', requireCitizen, ah(async (req, res) => {
   const mode = checkMode(req.body.location_mode);
   const category = await getCategory(req.body.category_id);
   const { pickup, drop } = parsePoints(req.body);
-  const active = await activeBooking(req.user.id);
+  const pet = await petDetails(category, req.body, req.user.id);
+  const active = await activeBooking(req.user.id, category.for_pets);
   if (active) throw new HttpError(409, `You already have an active booking (#${active.id})`);
 
   const onSite = category.code === BIKE; // first aid on the spot: no destination
   const booking = await createBooking(req.user, {
     category, mode, pickup, drop: onSite ? null : drop, pickupAddress: req.body.pickup_address,
-    dropAddress: onSite ? null : req.body.drop_address, notes: req.body.patient_notes,
+    dropAddress: onSite ? null : req.body.drop_address, notes: req.body.patient_notes, pet,
   });
   res.status(201).json({ booking });
 }));
@@ -200,8 +214,9 @@ router.get('/', ah(async (req, res) => {
 
 router.get('/active', ah(async (req, res) => {
   const b = await one(
-    `SELECT id FROM bookings WHERE citizen_id = ? AND status IN ('searching','accepted','arrived','picked_up')
-      ORDER BY id DESC LIMIT 1`,
+    `SELECT b.id FROM bookings b JOIN service_categories c ON c.id = b.category_id
+      WHERE b.citizen_id = ? AND b.status IN ('searching','accepted','arrived','picked_up')
+      ORDER BY c.for_pets, b.id DESC LIMIT 1`, // a person's trip first
     [req.user.id]
   );
   res.json({ booking: b ? await getBookingDetail(b.id) : null });
@@ -218,11 +233,13 @@ router.post('/:id/change-service', ah(async (req, res) => {
   if (!['searching', 'accepted', 'arrived'].includes(booking.status)) {
     throw new HttpError(409, 'Service can only be changed before the patient is picked up');
   }
+  if (booking.for_pets) throw new HttpError(409, 'Pet trips cannot change service. Cancel for free before pickup and book the other one');
   if (booking.parent_booking_id) throw new HttpError(409, 'A hospital transfer always uses a Mini Van Ambulance');
   if (booking.on_site_only && booking.status === 'arrived') {
     throw new HttpError(409, 'First aid is in progress. You can ask to be taken to hospital once it is done');
   }
   const category = await getCategory(req.body.category_id);
+  if (category.for_pets) throw new HttpError(400, 'Pet services carry dogs and cats, not people');
   if (category.id === booking.category_id) throw new HttpError(400, 'That is already your service');
 
   const pickup = { lat: booking.pickup_lat, lng: booking.pickup_lng };
@@ -321,7 +338,8 @@ router.post('/:id/hospital-transfer', requireCitizen, ah(async (req, res) => {
     const [dup] = await c.q(`SELECT id FROM bookings WHERE parent_booking_id = ? AND status <> 'cancelled'`, [booking.id]);
     if (dup) throw new HttpError(409, 'A hospital transfer was already requested');
     const [active] = await c.q(
-      `SELECT id FROM bookings WHERE citizen_id = ? AND status IN ('searching','accepted','arrived','picked_up')`,
+      `SELECT b.id FROM bookings b JOIN service_categories c ON c.id = b.category_id
+        WHERE b.citizen_id = ? AND c.for_pets = 0 AND b.status IN ('searching','accepted','arrived','picked_up')`,
       [req.user.id]
     );
     if (active) throw new HttpError(409, `You already have an active booking (#${active.id})`);
@@ -439,7 +457,7 @@ router.post('/:id/complete', requireDriver, ah(async (req, res) => {
   // The bike finishes where it arrived; every ambulance must have the patient on board first.
   const finishFrom = onSite ? ['arrived', 'picked_up'] : ['picked_up'];
   if (!finishFrom.includes(b.status)) {
-    throw new HttpError(409, `${onSite ? 'You must arrive before finishing first aid' : 'Patient must be on board to complete'} (currently '${b.status}')`);
+    throw new HttpError(409, `${onSite ? 'You must arrive before finishing first aid' : `${category.for_pets ? 'The pet' : 'Patient'} must be on board to complete`} (currently '${b.status}')`);
   }
   const gpsKm = await trackedKm(id);
   // Bill the real GPS distance, but never less than the road-distance estimate (covers sparse GPS).

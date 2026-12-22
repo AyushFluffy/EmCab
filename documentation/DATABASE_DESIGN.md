@@ -38,7 +38,8 @@ service_categories 1───* driver_tokens ──0..1 users (used_by)
 | Column | Notes |
 |---|---|
 | name, type, speciality, emergency (1/0/NULL), beds, phone, website, address, area, pincode, lat, lng | from `database/hospitals.json` (the Bengaluru hospitals spreadsheet); replaced on every `npm run db:init` |
-| priority | 0 = emergency care listed, 1 = general / multi-speciality / unknown, 2 = one main speciality, 3 = not suggested for ambulances (no emergency, or eye / dental / Ayurveda / … only) |
+| kind | `human` = hospital, `vet` = vet clinic from `database/vets.json` (OpenStreetMap); never mixed |
+| priority | 0 = emergency care listed (vets: open 24 hours), 1 = general / multi-speciality / unknown, 2 = one main speciality, 3 = not suggested for ambulances (no emergency, or eye / dental / Ayurveda / … only) |
 
 Bookings keep their own copy of the hospital name and position (`drop_address`, `drop_lat`, `drop_lng`), so reloading the list never changes past trips.
 
@@ -85,12 +86,16 @@ Bookings keep their own copy of the hospital name and position (`drop_address`, 
 | Column | Type | Notes |
 |---|---|---|
 | id | INT PK | |
-| code | VARCHAR(30) UNIQUE | FIRST_AID_BIKE, MINI_VAN, MID_SIZE, FULL_SCALE |
+| code | VARCHAR(30) UNIQUE | FIRST_AID_BIKE, MINI_VAN, MID_SIZE, FULL_SCALE, PET_AUTO, PET_AMBULANCE |
 | name, description | | |
 | base_fare, per_km, per_min, min_fare, max_fare | DECIMAL(10,2) | pricing band |
 | avg_speed_kmh | INT | for ETA |
 | is_active | TINYINT(1) | |
 | sort_order | INT | |
+| for_pets | TINYINT(1) | 1 = carries pets to a vet clinic |
+
+### pets
+| id PK, owner_id FK users, type ENUM('dog','cat','other'), name, breed, gender ENUM('male','female'), birth_year, weight_kg, vaccinated_on, allergies, medical_conditions, handling_notes, photo, photo_type, photo_key UNIQUE, created_at |
 
 ### driver_tokens
 | id PK, token CHAR(32) UNIQUE, category_id FK, issued_by FK users, note, expires_at NULL, used_by FK users NULL, used_at NULL, revoked TINYINT, created_at |
@@ -106,6 +111,8 @@ Bookings keep their own copy of the hospital name and position (`drop_address`, 
 | location_mode ENUM('gps','manual') | |
 | pickup_lat/lng/address, drop_lat/lng/address | drop optional |
 | patient_notes | |
+| pet_type ENUM('dog','cat','other') NULL, pet_name NULL | set only on pet services |
+| pet_id FK pets NULL | the saved pet, if one was chosen; becomes NULL when the profile is deleted |
 | estimated_km, estimated_fare, change_fee, final_fare | |
 | flat_fare NULL | fixed price, set on hospital transfers |
 | is_sos | booked with the SOS button |

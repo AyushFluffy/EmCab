@@ -1,6 +1,7 @@
 /**
  * Library of SIMULATED medical cases for demo mode. Severity follows the vehicle:
  *   First-Aid Bike / Mini Van → minor injuries, Mid-Size → serious, Full-Scale → critical.
+ *   Pet Auto → routine vet visits (minor), Pet Ambulance → hurt or very sick pets (serious).
  * Invented examples for a prototype, not medical guidance.
  *
  * match: words in the patient's own notes that select this case.
@@ -98,9 +99,44 @@ const CASES = {
       ['Opened the airway while protecting the neck', 'Assisted breathing with oxygen', 'Secured on a spinal board', 'Controlled bleeding from the scalp', 'Pre-alerted neurosurgery'],
       'Airway secured and oxygen level 97%. Handed over to the neurosurgical team.'),
   ],
+  PET_AUTO: [
+    c('Yearly vaccination visit', /vaccin|injection|shot/i, [1, 9], 'Apartment gate', 'Healthy dog going for a yearly vaccination. Friendly, on a leash.',
+      null, ['Leash hook', 'Washable seat cover'],
+      ['Fixed the leash to the seat hook', 'Drove smoothly and avoided loud horns', 'Dropped the owner and pet at the clinic door'],
+      'Calm ride. Dropped at the vet clinic on time.', { pet: 'dog' }),
+    c('Cat going for a check-up', /check|visit|routine/i, [1, 12], 'Residential house', 'Indoor cat in a carrier, going for a routine check-up. Nervous around traffic.',
+      null, ['Pet carrier', 'Cover cloth'],
+      ['Kept the carrier level and strapped in', 'Covered the carrier to keep the cat calm', 'Dropped the owner and pet at the clinic door'],
+      'Cat stayed calm in the carrier. Dropped at the vet clinic.', { pet: 'cat' }),
+    c('Itchy skin and scratching', /itch|scratch|skin|tick|flea/i, [1, 10], 'Independent house', 'Dog has been scratching its ears and belly for a week. Eating and playing normally.',
+      null, ['Leash hook', 'Washable seat cover'],
+      ['Seated the dog on a clean cover', 'Dropped the owner and pet at the clinic door', 'Wiped the seat clean after the trip'],
+      'Comfortable ride. Dropped at the vet for a skin check.', { pet: 'dog' }),
+  ],
+  PET_AMBULANCE: [
+    c('Dog hit by a scooter', /accident|hit|scooter|car|leg|limp|fracture/i, [1, 9], 'Service road', 'Dog was hit by a scooter. Not putting weight on a back leg, awake and in pain.',
+      { pulse: 140, temp: '38.9 °C' }, ['Pet stretcher', 'Soft muzzle', 'Blanket'],
+      ['Moved the dog on a stretcher, keeping the back straight', 'Kept the leg still and did not pull on it', 'Kept the dog warm and called the clinic ahead'],
+      'Stable on the way. Handed over to the vet for an X-ray.', { pet: 'dog' }),
+    c('Cat struggling to breathe', /breath|gasp|wheez/i, [2, 14], 'Apartment, 3rd floor', 'Cat is breathing fast with its mouth open and is hiding. Awake.',
+      { pulse: 210, temp: '38.4 °C' }, ['Oxygen', 'Pet carrier'],
+      ['Moved the cat gently in a carrier', 'Gave oxygen by holding the mask near the face', 'Kept the van quiet and cool'],
+      'Breathing slower with oxygen. Handed straight to the vet.', { pet: 'cat' }),
+    c('Dog ate chocolate', /chocolate|poison|ate|swallow/i, [1, 8], 'Residential colony', 'Dog ate a large bar of dark chocolate an hour ago. Restless and vomiting.',
+      { pulse: 160, temp: '39.3 °C' }, ['Blanket', 'Clean-up kit'],
+      ['Took the wrapper along for the vet', 'Did not give any food or home remedy', 'Called the clinic ahead'],
+      'Restless but awake. Handed over to the vet with the wrapper.', { pet: 'dog' }),
+    c('Heatstroke after a walk', /heat|pant|collapse|sun/i, [2, 11], 'Park entrance', 'Dog collapsed after a midday walk. Panting hard and very hot to touch.',
+      { pulse: 170, temp: '40.8 °C' }, ['Cool water', 'Wet towels', 'Fan'],
+      ['Moved the dog to shade', 'Wetted the body with cool, not icy, water', 'Kept a fan on the dog on the way'],
+      'Temperature coming down. Handed over to the vet for fluids.', { pet: 'dog' }),
+  ],
 };
 
-const SEVERITY = { FIRST_AID_BIKE: 'minor', MINI_VAN: 'minor', MID_SIZE: 'serious', FULL_SCALE: 'critical' };
+const SEVERITY = {
+  FIRST_AID_BIKE: 'minor', MINI_VAN: 'minor', MID_SIZE: 'serious', FULL_SCALE: 'critical', PET_AUTO: 'minor', PET_AMBULANCE: 'serious',
+};
+const isPet = (code) => code.startsWith('PET_');
 
 const any = (list) => list[Math.floor(Math.random() * list.length)];
 
@@ -108,19 +144,29 @@ const any = (list) => list[Math.floor(Math.random() * list.length)];
  * A case for a vehicle type.
  *  notes   the patient's own words: use a case that fits them, or keep their words when none does
  *  avoid   titles seen recently, so cases do not repeat back to back
+ *  pet     dog | cat | other, on pet services: only cases about that animal
  *  invent  true for simulated patients (also makes up age and gender)
  */
-function pickCase(categoryCode, { notes = null, avoid = [], invent = false, gender = null } = {}) {
+function pickCase(categoryCode, { notes = null, avoid = [], invent = false, gender = null, pet = null } = {}) {
   let pool = CASES[categoryCode] || CASES.MINI_VAN;
+  if (pet) pool = pool.filter((x) => x.pet === pet);
   if (gender) pool = pool.filter((x) => !x.gender || x.gender === gender);
   let found;
-  if (notes) found = pool.find((x) => x.match.test(notes));
+  if (!pool.length) found = null; // an animal with no written case
+  else if (notes) found = pool.find((x) => x.match.test(notes));
   else {
     if (!invent) pool = pool.filter((x) => !x.gender);
     const fresh = pool.filter((x) => !avoid.includes(x.title));
     found = any(fresh.length ? fresh : pool);
   }
   const severity = SEVERITY[categoryCode] || 'minor';
+  if (!found && isPet(categoryCode)) {
+    return {
+      title: 'Trip to the vet', severity, situation: notes || 'Pet going to the vet with its owner.', vitals: null, equipment: ['Pet carrier', 'Blanket'],
+      steps: ['Helped the pet in with its owner', 'Drove smoothly to keep the pet calm', 'Dropped the owner and pet at the clinic door'],
+      outcome: 'Pet reached the vet clinic with its owner.', age: null, gender: null,
+    };
+  }
   if (!found) {
     return {
       title: 'Medical assistance', severity, situation: notes, vitals: null, equipment: [],

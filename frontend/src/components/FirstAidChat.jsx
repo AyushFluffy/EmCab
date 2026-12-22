@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { post } from '../lib/api';
-import { CATEGORY_ICON } from '../lib/format';
+import { isPet } from '../lib/format';
+import Vehicle from './Vehicle';
 
 const QUICK = ['Not breathing', 'Heavy bleeding', 'Chest pain', 'Choking', 'Burn', 'Broken bone', 'Seizure'];
-const SERVICE = { FIRST_AID_BIKE: 'First-Aid Bike', MINI_VAN: 'Mini Van Ambulance', MID_SIZE: 'Mid-Size Ambulance', FULL_SCALE: 'Full-Scale Ambulance' };
+const SERVICE = { FIRST_AID_BIKE: 'First-Aid Bike', MINI_VAN: 'Mini Van Ambulance', MID_SIZE: 'Mid-Size Ambulance', FULL_SCALE: 'Full-Scale Ambulance', PET_AMBULANCE: 'Pet Ambulance' };
 const LEVEL = { emergency: 'Emergency', soon: 'Needs medical care', minor: 'Minor' };
 
 // What the assistant said, as plain text, so the next question keeps its context.
@@ -45,7 +46,7 @@ export default function FirstAidChat({ messages, setMessages, onSos, onClose }) 
 
   const book = (code) => {
     onClose();
-    nav('/book', { state: { service: code, notes: messages.filter((m) => m.role === 'user').map((m) => m.text).join('. ').slice(0, 500) } });
+    nav('/book', { state: { service: code, pets: isPet(code), notes: messages.filter((m) => m.role === 'user').map((m) => m.text).join('. ').slice(0, 500) } });
   };
 
   return (
@@ -76,7 +77,7 @@ export default function FirstAidChat({ messages, setMessages, onSos, onClose }) 
             {m.steps?.length > 0 && <ol>{m.steps.map((s) => <li key={s}>{s}</li>)}</ol>}
             {m.level === 'emergency' && m.service && <button className="btn btn-red btn-block" onClick={onSos}>🆘 Send an ambulance now</button>}
             {m.level !== 'emergency' && m.service && (
-              <button className="btn btn-dark btn-block btn-sm" onClick={() => book(m.service)}>{CATEGORY_ICON[m.service]} Book {SERVICE[m.service]}</button>
+              <button className="btn btn-dark btn-block btn-sm" onClick={() => book(m.service)}><Vehicle code={m.service} scale={0.42} /> Book {SERVICE[m.service]}</button>
             )}
             {m.source === 'guide' && <p className="muted tiny">From the built-in first-aid guide</p>}
           </div>

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { get, post } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { CATEGORY_ICON } from '../lib/format';
+import Vehicle from '../components/Vehicle';
 import { PhotoPicker, UserFields, uploadSignupPhoto } from './Register';
 import MedicalFields, { emptyMedical } from '../components/MedicalFields';
 
@@ -74,7 +74,7 @@ export default function DriverRegister() {
         <div className="service-list">
           {cats.map((c) => (
             <button type="button" key={c.id} className={`service-row ${form.category_id === c.id ? 'on' : ''}`} onClick={() => set('category_id', c.id)}>
-              <span className="service-row-icon">{CATEGORY_ICON[c.code] || '🚑'}</span>
+              <span className="veh-slot"><Vehicle code={c.code} driving={form.category_id === c.id} alert={form.category_id === c.id} /></span>
               <span className="grow"><b>{c.name}</b><span className="muted tiny block">{c.description}</span></span>
             </button>
           ))}

@@ -4,7 +4,7 @@ import { api, get, patch, put } from '../lib/api';
 import { StatusChip } from '../components/BookingBits';
 import { SeverityChip } from '../components/CaseCard';
 import { useSocketEvent } from '../lib/socket';
-import { dt, inr } from '../lib/format';
+import { dt, inr, isPet } from '../lib/format';
 
 const METHOD_LABEL = { upi: 'UPI', bank: 'Bank transfer', cash: 'Cash' };
 
@@ -73,7 +73,7 @@ export default function DriverTrips() {
               {t.case_title && <div className="small case-line">{t.case_title} <SeverityChip severity={t.case_severity} /></div>}
             </div>
             <div className="right">
-              <StatusChip status={t.status} onSite={t.category_code === 'FIRST_AID_BIKE'} />
+              <StatusChip status={t.status} onSite={t.category_code === 'FIRST_AID_BIKE'} pet={isPet(t.category_code)} />
               <div className="price">{inr(t.final_fare)}</div>
               {t.status === 'completed' && t.final_fare != null && pay && (
                 <div className="tiny">

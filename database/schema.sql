@@ -38,7 +38,8 @@ CREATE TABLE IF NOT EXISTS service_categories (
   max_fare DECIMAL(10,2) NOT NULL,
   avg_speed_kmh INT NOT NULL DEFAULT 35,
   is_active TINYINT(1) NOT NULL DEFAULT 1,
-  sort_order INT NOT NULL DEFAULT 0
+  sort_order INT NOT NULL DEFAULT 0,
+  for_pets TINYINT(1) NOT NULL DEFAULT 0  -- 1 = carries dogs and cats to a vet, 0 = carries people
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS driver_tokens (
@@ -80,6 +81,26 @@ CREATE TABLE IF NOT EXISTS drivers (
   INDEX idx_drivers_online (is_online, category_id)
 ) ENGINE=InnoDB;
 
+CREATE TABLE IF NOT EXISTS pets (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  owner_id INT NOT NULL,
+  type ENUM('dog','cat','other') NOT NULL,
+  name VARCHAR(60) NOT NULL,
+  breed VARCHAR(60) NULL,
+  gender ENUM('male','female') NULL,
+  birth_year SMALLINT NULL,              -- owners often know only the year
+  weight_kg DECIMAL(5,1) NULL,
+  vaccinated_on DATE NULL,               -- last yearly vaccination
+  allergies VARCHAR(255) NULL,
+  medical_conditions VARCHAR(255) NULL,
+  handling_notes VARCHAR(255) NULL,      -- e.g. nervous with strangers, needs a muzzle
+  photo MEDIUMBLOB NULL,                 -- resized in the browser (max 300 KB)
+  photo_type VARCHAR(20) NULL,
+  photo_key CHAR(24) NULL UNIQUE,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (owner_id) REFERENCES users(id)
+) ENGINE=InnoDB;
+
 CREATE TABLE IF NOT EXISTS bookings (
   id INT AUTO_INCREMENT PRIMARY KEY,
   citizen_id INT NOT NULL,
@@ -94,6 +115,9 @@ CREATE TABLE IF NOT EXISTS bookings (
   drop_lng DECIMAL(10,7) NULL,
   drop_address VARCHAR(255) NULL,
   patient_notes VARCHAR(500) NULL,
+  pet_type ENUM('dog','cat','other') NULL, -- set only on pet services
+  pet_name VARCHAR(60) NULL,
+  pet_id INT NULL,                       -- the saved pet, if one was chosen (type and name are kept above)
   estimated_km DECIMAL(8,2) NULL,
   estimated_fare DECIMAL(10,2) NULL,
   change_fee DECIMAL(10,2) NOT NULL DEFAULT 0,
@@ -118,6 +142,7 @@ CREATE TABLE IF NOT EXISTS bookings (
   FOREIGN KEY (driver_id) REFERENCES drivers(id),
   FOREIGN KEY (offered_driver_id) REFERENCES drivers(id),
   FOREIGN KEY (parent_booking_id) REFERENCES bookings(id),
+  FOREIGN KEY (pet_id) REFERENCES pets(id) ON DELETE SET NULL,
   FOREIGN KEY (category_id) REFERENCES service_categories(id),
   INDEX idx_bookings_status (status),
   INDEX idx_bookings_payout (driver_id, payout_id),
@@ -294,8 +319,10 @@ CREATE TABLE IF NOT EXISTS driver_payouts (
 -- Bengaluru hospitals, loaded from database/hospitals.json by `npm run db:init` (replaced on every run).
 -- priority: 0 = emergency care listed, 1 = general / multi-speciality / unknown, 2 = one main speciality,
 --           3 = not for ambulance trips (no emergency, or eye / dental / Ayurveda / ... only).
+-- kind 'vet' = vet clinics for the pet services, from database/vets.json (OpenStreetMap); priority 0 = open 24 hours.
 CREATE TABLE IF NOT EXISTS hospitals (
   id INT AUTO_INCREMENT PRIMARY KEY,
+  kind ENUM('human','vet') NOT NULL DEFAULT 'human',
   name VARCHAR(120) NOT NULL,
   type VARCHAR(30) NULL,
   speciality VARCHAR(255) NULL,

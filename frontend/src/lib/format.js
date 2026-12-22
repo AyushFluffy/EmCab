@@ -24,7 +24,21 @@ export const STATUS_LABEL = {
   no_driver: 'No driver found',
 };
 
-export const CATEGORY_ICON = { FIRST_AID_BIKE: '🏍️', MINI_VAN: '🚐', MID_SIZE: '🚑', FULL_SCALE: '🏥' };
+/** When to pick each service, in plain words. */
+export const BEST_FOR = {
+  FIRST_AID_BIKE: 'Minor injury. Treated on the spot, no hospital ride.',
+  MINI_VAN: 'Stable patient who needs a ride to hospital.',
+  MID_SIZE: 'Needs oxygen, a stretcher or a paramedic.',
+  FULL_SCALE: 'Critical patient. An ICU on wheels.',
+  PET_AUTO: 'Vaccination, check-up or a mildly sick pet.',
+  PET_AMBULANCE: 'Hurt or very sick pet. Has oxygen and a stretcher.',
+};
+
+/** Pet services carry dogs and cats to a vet, so their screens say "pet" and "vet clinic". */
+export const isPet = (code) => !!code?.startsWith('PET_');
+export const PET = { dog: '🐶 Dog', cat: '🐱 Cat', other: '🐾 Other' };
+export const petLabel = (b) => (b.pet_type ? `${PET[b.pet_type]}${b.pet_name ? ` · ${b.pet_name}` : ''}` : null);
+export const wordsFor = (code) => (isPet(code) ? { who: 'pet', Who: 'Pet', place: 'vet clinic' } : { who: 'patient', Who: 'Patient', place: 'hospital' });
 
 export const coord = (p) => (p ? `${Number(p.lat).toFixed(5)}, ${Number(p.lng).toFixed(5)}` : '—');
 

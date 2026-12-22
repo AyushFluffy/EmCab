@@ -16,18 +16,29 @@ Errors: `{ "error": "message" }` with 4xx/5xx status.
 | POST | `/auth/switch-role` | any | `role: 'citizen'|'driver'` | `{user}` |
 
 ## Categories
-| GET | `/categories` | – | active categories with pricing |
-| GET | `/hospitals?lat=&lng=&q=` | logged in | nearest 8 hospitals suitable for an ambulance, or with `q` up to 15 matching name, area, address or pincode (any hospital). Each has `distance_km`, `emergency`, `speciality`, `for_ambulance` |
+| GET | `/categories` | – | active categories with pricing; `for_pets` = 1 on Pet Auto and Pet Ambulance |
+| GET | `/hospitals?lat=&lng=&q=&kind=` | logged in | nearest 8 hospitals suitable for an ambulance, or with `q` up to 15 matching name, area, address or pincode (any hospital). Each has `distance_km`, `emergency`, `speciality`, `for_ambulance`. `kind=vet` returns vet clinics instead |
+
+## Pet profiles (owner only)
+| Method | Path | Body | Notes |
+|---|---|---|---|
+| GET | `/pets` | – | `{pets}`: your saved pets |
+| POST | `/pets` | `type, name, breed?, gender?, birth_year?, weight_kg?, vaccinated_on?, allergies?, medical_conditions?, handling_notes?` | 201 `{pet}`; at most 10 |
+| PUT | `/pets/:id` | same as POST | replaces the details |
+| DELETE | `/pets/:id` | – | past bookings keep the pet's name and type |
+| PUT / DELETE | `/pets/:id/photo` | `image` (data URL, max 300 KB) | set or remove the photo |
+
+Another person's pet always returns 404. During an active trip, `GET /bookings/:id` includes the saved pet as `pet`.
 
 ## Bookings (citizen)
 | Method | Path | Body | Notes |
 |---|---|---|---|
-| POST | `/bookings/estimate` | `category_id, pickup_lat, pickup_lng, drop_lat?, drop_lng?` | `{estimated_fare, km, trip_km, approach_km, eta_min, drivers_available, approximate}` by road; without `category_id`: `{estimates, route, nearby_drivers}` |
-| POST | `/bookings` | `category_id, location_mode, pickup_lat, pickup_lng, pickup_address?, drop_lat?, drop_lng?, drop_address?, patient_notes?` | 201 `{booking}`; 409 if active booking exists |
+| POST | `/bookings/estimate` | `category_id, pickup_lat, pickup_lng, drop_lat?, drop_lng?` | `{estimated_fare, km, trip_km, approach_km, eta_min, drivers_available, approximate}` by road; without `category_id`: `{estimates, route, nearby_drivers}` for the services for people, or with `for_pets: true` the pet ones |
+| POST | `/bookings` | `category_id, location_mode, pickup_lat, pickup_lng, pickup_address?, drop_lat?, drop_lng?, drop_address?, patient_notes?, pet_type?, pet_name?, pet_id?` | 201 `{booking}`; 409 if active booking exists (pet trips are counted separately). Pet services need `pet_id` (one of your saved pets) or `pet_type`: `dog`, `cat` or `other` |
 | GET | `/bookings` | – | own history (citizen) |
 | GET | `/bookings/active` | – | current active booking or `null` |
 | GET | `/bookings/:id` | – | full detail: driver (name, phone, vehicle, lat/lng, eta), report, invoice. Citizen owner, assigned driver or admin. |
-| POST | `/bookings/:id/change-service` | `category_id` | +₹1000, re-match. 409 for hospital transfers, or once a First-Aid Bike has arrived |
+| POST | `/bookings/:id/change-service` | `category_id` | +₹1000, re-match. 409 for hospital transfers, once a First-Aid Bike has arrived, or for pet trips; 400 when changing to a pet service |
 | GET | `/payments/options` | – | `{test_mode, banks, upi: {upi_id, payee, qr}}` |
 | POST | `/payments/card` | `booking_id, brand, last4` | test mode only. Never send the card number. 402 if declined (last 4 = 0002) |
 | POST | `/payments/netbanking` | `booking_id, bank, approved` | test mode only. 402 if cancelled at the bank |

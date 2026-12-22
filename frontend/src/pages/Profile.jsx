@@ -5,7 +5,9 @@ import { StatusChip } from '../components/BookingBits';
 import { SeverityChip } from '../components/CaseCard';
 import { api, get, patch, post, setToken } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { CATEGORY_ICON, dt, inr } from '../lib/format';
+import { dt, inr, isPet } from '../lib/format';
+import { PetPhoto, petLine } from '../components/PetBits';
+import Vehicle from '../components/Vehicle';
 import { toSmallJpeg } from '../lib/photo';
 import MedicalFields, { emptyMedical } from '../components/MedicalFields';
 import { DevLink } from './ForgotPassword';
@@ -142,18 +144,44 @@ function Rides({ rows, driver }) {
     <div className="list">
       {rows.slice(0, 5).map((b) => (
         <Link key={b.id} to={`/booking/${b.id}`} className="list-item">
+          <span className="veh-slot"><Vehicle code={b.category_code} /></span>
           <div className="grow">
-            <b>{CATEGORY_ICON[b.category_code]} {driver ? b.citizen_name : b.category_name}</b> <span className="muted small">#{b.id}</span>
+            <b>{driver ? b.citizen_name : b.category_name}</b> <span className="muted small">#{b.id}</span>
             <div className="muted small">{dt(b.created_at)}{!driver && b.driver_name ? ` · ${b.driver_name}` : ''}</div>
             {b.case_title && <div className="small case-line">{b.case_title} <SeverityChip severity={b.case_severity} /></div>}
           </div>
           <div className="right">
-            <StatusChip status={b.status} onSite={b.category_code === 'FIRST_AID_BIKE'} />
+            <StatusChip status={b.status} onSite={b.category_code === 'FIRST_AID_BIKE'} pet={isPet(b.category_code)} />
             <div className="price">{inr(b.final_fare ?? b.estimated_fare)}</div>
           </div>
         </Link>
       ))}
     </div>
+  );
+}
+
+/** Saved pets, with a link to add or edit them. */
+function PetsSummary() {
+  const [pets, setPets] = useState(null);
+  useEffect(() => { get('/pets').then((d) => setPets(d.pets)).catch(() => {}); }, []);
+  if (!pets) return null;
+  return (
+    <>
+      <div className="section-head">
+        <h2>My pets</h2>
+        <Link to="/pets" className="small">{pets.length ? 'Add or edit' : 'Add a pet'}</Link>
+      </div>
+      {pets.length > 0 ? (
+        <div className="list">
+          {pets.map((p) => (
+            <Link key={p.id} to="/pets" className="list-item">
+              <PetPhoto pet={p} />
+              <div className="grow"><b>{p.name}</b><div className="muted small">{petLine(p)}</div></div>
+            </Link>
+          ))}
+        </div>
+      ) : <div className="empty">Save your dog or cat to book vet rides faster. <Link to="/pets">Add a pet</Link></div>}
+    </>
   );
 }
 
@@ -188,7 +216,7 @@ export default function Profile() {
           <div className="muted small">{user.email} · {user.phone}</div>
           <div className="btn-row">
             {user.is_admin && <span className="chip chip-admin">Admin</span>}
-            {user.driver && <span className="chip">{CATEGORY_ICON[user.driver.category_code]} {user.driver.category_name} driver</span>}
+            {user.driver && <span className="chip">{user.driver.category_name} driver</span>}
             <span className="chip">{isDriver ? 'Driver mode' : 'Citizen mode'}</span>
             {user.blood_group && <span className="chip chip-cancelled">🩸 {user.blood_group}</span>}
             {user.blood_donor && <Link to="/donate" className="chip chip-donor">❤️ Blood donor · see requests</Link>}
@@ -234,6 +262,8 @@ export default function Profile() {
         <Link to={isDriver ? '/driver/trips' : '/history'} className="small">See all</Link>
       </div>
       <Rides rows={rides} driver={isDriver} />
+
+      {!isDriver && <PetsSummary />}
 
       {user.is_admin && recent && (
         <>

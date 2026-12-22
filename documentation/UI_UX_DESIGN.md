@@ -13,8 +13,9 @@
 | `/login` | Login | email/phone + password |
 | `/register` | Citizen sign-up | name, email, phone, password |
 | `/driver/register` | Driver sign-up | user fields + company token + vehicle/licence; "already have an account? redeem token" |
-| `/book` | Citizen home | map, Auto (GPS) / Manual (pin) toggle, optional hospital pin, address, notes, service tiles with live estimate + nearby driver count, Book |
+| `/book` | Citizen home | For a person / For a pet switch (pets: dog/cat/other, vet clinic instead of hospital), map, Auto (GPS) / Manual (pin) toggle, optional hospital pin, address, notes, service tiles with live estimate + nearby driver count, Book |
 | `/booking/:id` | Live trip | status stepper, driver card (name, phone call link, vehicle), live map (pickup + driver marker), ETA, Change service (+₹1000), Cancel; on completion: invoice table, treatment description, "Get well soon — good luck" |
+| `/pets` | My pets | pet cards (photo, details, vaccination reminder), add / edit / delete, Book a ride |
 | `/history` | Citizen history | list of bookings with status chips |
 | `/driver` | Driver dashboard | Online toggle, GPS status, incoming offer card with 30 s countdown (Accept/Reject), active trip with Arrived → Patient on board → Complete (report form), map |
 | `/driver/trips` | Driver history | trips & earnings |

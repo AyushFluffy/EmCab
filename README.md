@@ -1,7 +1,7 @@
 
 # EmCab — Emergency Ambulance Service
 
-A ride-hailing-style emergency transport app: citizens book a First-Aid Bike or an ambulance, track the assigned driver live, and receive an invoice and treatment summary. Drivers sign up with their vehicle type; admins run operations from a dashboard.
+A ride-hailing-style emergency transport app: citizens book a First-Aid Bike or an ambulance, track the assigned driver live, and receive an invoice and treatment summary. Dogs and cats get their own services: a Pet Auto for vet visits and a Pet Ambulance for emergencies. Drivers sign up with their vehicle type; admins run operations from a dashboard.
 
 **Stack:** React 19 + Vite (frontend) · Node.js + Express 5 + Socket.IO (backend) · MySQL 8.
 
@@ -22,7 +22,7 @@ emcab/
 cd backend
 cp .env.example .env          # then edit DB_* and JWT_SECRET
 npm install
-npm run db:init               # creates DB "emcab", all tables, and the 4 service categories
+npm run db:init               # creates DB "emcab", all tables, and the 6 service categories
 ```
 You can also load the scripts manually: `mysql -u root -p < database/schema.sql && mysql -u root -p < database/seed.sql`.
 
@@ -82,7 +82,7 @@ cd backend
 OFFER_TIMEOUT_SEC=6 npm start            # terminal 1 (short timeout so the test runs quickly)
 ADMIN_EMAIL=... ADMIN_PASSWORD=... npm run test:e2e    # terminal 2
 ```
-It covers 35 scenarios: auth, driver sign-up, GPS-before-online, estimates in price bands, nearest-driver matching, reject → next driver, offer timeout, accept races, live location streaming, change service, state machine, completion/invoice/report, first-aid bike and hospital transfer, SOS, the Bengaluru hospital list, first-aid chat, profile (details, photo, medical card, password), forgot/reset password, blood donors, payments (card, netbanking, UPI), driver payouts and bank accounts, history, cancellation, role switching, authorization and admin pricing.
+It covers 38 scenarios: auth, driver sign-up, GPS-before-online, estimates in price bands, nearest-driver matching, reject → next driver, offer timeout, accept races, live location streaming, change service, state machine, completion/invoice/report, first-aid bike and hospital transfer, SOS, the Bengaluru hospital list, pet services, vet clinics and pet profiles, first-aid chat, profile (details, photo, medical card, password), forgot/reset password, blood donors, payments (card, netbanking, UPI), driver payouts and bank accounts, history, cancellation, role switching, authorization and admin pricing.
 
 `npm run test:assistant` checks the AI chat against a stand-in API (no key or database needed).
 
@@ -95,10 +95,22 @@ Tap your photo or initials in the top bar to open **/profile**:
 
 ### Hospitals (Bengaluru)
 The app's hospitals are the **1,025 Bengaluru hospitals** from `Bangalore_Hospitals.xlsx`, saved as `database/hospitals.json` and loaded into the `hospitals` table by `npm run db:init` (each run replaces the list).
+- **Look:** light and dark mode (button in the top bar; follows the device until someone chooses, and printed invoices are always light). Each service has its own drawing, all to one scale, in `frontend/src/lib/vehicles.js`: a motorbike with a rider, a mini van, a mid-size ambulance, a full-scale ambulance, a pet auto-rickshaw and a pet van. On the map they face the way they travel, turn their wheels while moving and flash their lights during a trip. Phones get a tab bar at the bottom.
 - **Booking:** the Hospital field suggests the best hospital near the pickup and can be changed: the nearest suitable ones are listed, with search by name, area or pincode. You can still pin any other place on the map, or choose no hospital.
 - **SOS and "Take me to hospital"** head for the best hospital near the patient automatically.
 - **Demo cases** go to one of the 3 best real hospitals near the pickup.
 - "Best" means nearest, with hospitals that list emergency care preferred when they are about as close. Hospitals marked "No" for emergency, or only eye, dental, Ayurveda/homeopathy, skin, mental-health or similar care, are never suggested for an ambulance but can still be found by search. Suggestions are only made within 30 km, since the list covers Bengaluru only.
+
+### Pets (dogs and cats)
+On the booking page, **For a pet** switches to two services that carry a pet and its owner to a vet clinic:
+- **Pet Auto**: an auto-rickshaw for vaccinations, check-ups and mildly sick pets, ₹120–800 (₹60 + ₹18/km + ₹1/min).
+- **Pet Ambulance**: a van with oxygen and a pet stretcher for hurt or very sick pets, ₹800–3,000 (₹600 + ₹30/km + ₹4/min).
+
+These prices are our own starting values; change them in **Admin → Pricing**. The owner chooses dog, cat or other, and can add a name and notes. Drivers sign up for either service like any other.
+- **Pet profiles:** owners save up to 10 pets at **/pets** (linked from Profile): photo, breed, gender, birth year, weight, last yearly vaccination, allergies, conditions and handling notes. A saved pet is picked with one tap when booking. The driver sees the profile from the request until the trip ends (an admin viewing that trip can too); other users cannot open it. The page shows a reminder when the last vaccination was over a year ago. Deleting a pet keeps past trips.
+- **Vet clinics:** 43 real Bengaluru clinics in `database/vets.json`, from OpenStreetMap (© OpenStreetMap contributors, [ODbL](https://www.openstreetmap.org/copyright), fetched 22 December 2026). Most entries have no phone number or opening hours, so check before travelling. The two marked open 24 hours are preferred when they are about as close. Clinics never appear in the hospital list, and hospitals never appear for pets.
+- **People come first:** SOS never sends a pet vehicle, and a pet trip in progress does not stop the same person booking an ambulance or using SOS. Pet trips can't be switched to a human ambulance or the other way round.
+- The owner's medical card is not shown to pet drivers, and blood requests are not offered on pet trips. The first-aid chat covers people; for a hurt pet it gives safe handling steps, says to call a vet and offers a Pet Ambulance.
 
 ### Driver payouts (admin)
 Drivers keep **70%** of every completed trip's fare and EmCab keeps **30%** (change it with `DRIVER_SHARE_PCT` in `backend/.env`). **Admin → Payouts** shows, per driver, the unpaid trips, the fares, EmCab's 30% and the 70% due, plus totals for the whole service.
@@ -136,7 +148,7 @@ After a trip is completed, the invoice shows **Pay ₹…** (and History shows *
 
 **Driving in demo mode:** log in as a driver, set your location and go online. Simulated patients near you then book your vehicle type, about `DEMO_CASE_GAP_SEC` (default 20) seconds apart; they pause after three you do not accept, and **Send me a case now** asks for one straight away. Accept a case, tap **Simulate the drive**, tick the care checklist and complete the report.
 
-**Cases** come from `backend/src/services/cases.js` and follow the vehicle: Bike and Mini Van minor, Mid-Size serious, Full-Scale critical. If a citizen writes patient notes, a fitting case is used, or their own words when none fits. Cases are invented and labelled as simulated on the invoice.
+**Cases** come from `backend/src/services/cases.js` and follow the vehicle: Bike and Mini Van minor, Mid-Size serious, Full-Scale critical, Pet Auto minor, Pet Ambulance serious. If a citizen writes patient notes, a fitting case is used, or their own words when none fits. Cases are invented and labelled as simulated on the invoice.
 
 Test it with `DEMO_MODE=true DEMO_STEP_MS=300 DEMO_CASE_GAP_SEC=3 npm start` and `npm run test:demo`. Use a separate database from `test:e2e`, which expects no simulated drivers.
 

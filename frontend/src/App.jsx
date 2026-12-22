@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuth, homeFor } from './lib/auth';
 import NavBar from './components/NavBar';
+import TabBar from './components/TabBar';
 import HelpButtons from './components/HelpButtons';
 import Landing from './pages/Landing';
 import Login from './pages/Login';
@@ -13,6 +14,7 @@ import DriverDashboard from './pages/DriverDashboard';
 import DriverTrips from './pages/DriverTrips';
 import Admin from './pages/Admin';
 import Profile from './pages/Profile';
+import Pets from './pages/Pets';
 import Donate from './pages/Donate';
 import Pay from './pages/Pay';
 import ForgotPassword from './pages/ForgotPassword';
@@ -54,11 +56,13 @@ export default function App() {
           <Route path="/driver/trips" element={<Guard role="driver"><DriverTrips /></Guard>} />
           <Route path="/pay/:id" element={<Guard role="citizen"><Pay /></Guard>} />
           <Route path="/donate" element={<Guard><Donate /></Guard>} />
+          <Route path="/pets" element={<Guard><Pets /></Guard>} />
           <Route path="/profile" element={<Guard><Profile /></Guard>} />
           <Route path="/admin" element={<Guard admin><Admin /></Guard>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
+      <TabBar />
       <HelpButtons />
       <BloodAlerts />
     </>

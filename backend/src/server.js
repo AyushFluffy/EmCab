@@ -11,7 +11,7 @@ const { ah } = require('./utils');
 
 const app = express();
 app.use(cors({ origin: config.corsOrigin, credentials: true }));
-app.use('/api/profile/avatar', express.json({ limit: '450kb' })); // photo upload (base64)
+app.use(['/api/profile/avatar', '/api/pets'], express.json({ limit: '450kb' })); // photo upload (base64)
 app.use(express.json({ limit: '100kb' }));
 
 app.get('/api/health', ah(async (req, res) => {
@@ -41,6 +41,7 @@ if (config.demoMode) {
 app.use('/api/bookings', require('./routes/bookings'));
 app.use('/api/drivers', require('./routes/drivers'));
 app.use('/api/profile', require('./routes/profile').profile);
+app.use('/api/pets', require('./routes/pets'));
 app.use('/api/avatars', require('./routes/profile').photos);
 app.use('/api/payments', require('./routes/payments').payments);
 app.use('/api/blood', require('./routes/blood').router);

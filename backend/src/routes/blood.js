@@ -86,6 +86,7 @@ router.get('/donors/count', ah(async (req, res) => {
 
 router.post('/requests', ah(async (req, res) => {
   const { booking, as } = await loadAuthorized(req.body.booking_id, req.user);
+  if (booking.for_pets) throw new HttpError(400, 'Blood donors on EmCab are for people, not pets');
   if (as === 'driver' && booking.driver_id !== req.user.driver.id) throw new HttpError(403, 'Accept the trip first');
   const recent = booking.is_active || (booking.status === 'completed' && booking.completed_age_min < WINDOW_H * 60);
   if (!recent) throw new HttpError(409, 'Blood can be requested during a trip or up to 24 hours after it');

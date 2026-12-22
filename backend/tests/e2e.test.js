@@ -58,9 +58,10 @@ function nextEvent(socket, event, pred = () => true, ms = 15000) {
   ok('health check reaches MySQL');
 
   const { categories } = await api('GET', '/categories');
-  assert.equal(categories.length, 4);
+  assert.equal(categories.length, 6);
   const cat = Object.fromEntries(categories.map((c) => [c.code, c]));
-  ok('4 service categories seeded');
+  assert.deepEqual(categories.filter((c) => c.for_pets).map((c) => c.code), ['PET_AUTO', 'PET_AMBULANCE']);
+  ok('6 service categories seeded: 4 for people, 2 for pets');
 
   // --- Admin ---
   const admin = await api('POST', '/auth/login', { identifier: process.env.ADMIN_EMAIL, password: process.env.ADMIN_PASSWORD });
@@ -381,6 +382,61 @@ function nextEvent(socket, event, pred = () => true, ms = 15000) {
   const repeat = await api('POST', '/bookings/sos', { pickup_lat: pickup.lat, pickup_lng: pickup.lng }, cit.token);
   assert.ok(repeat.existing && repeat.booking.id === sos.id);
   ok('SOS sends the nearest equipped ambulance; pressing again opens the same booking');
+
+  // --- Pets: own services, own vet list, and never in the way of an ambulance ---
+  const { hospitals: vets } = await api('GET', `/hospitals?lat=${pickup.lat}&lng=${pickup.lng}&kind=vet`, null, cit.token);
+  assert.equal(vets.length, 8);
+  assert.ok(!vets.some((v) => near.some((h) => h.id === v.id)));
+  assert.equal((await api('GET', `/hospitals?lat=${pickup.lat}&lng=${pickup.lng}&q=Pet Clinic`, null, cit.token)).hospitals.filter((h) => /pet clinic/i.test(h.name)).length, 0);
+  const petEst = (await api('POST', '/bookings/estimate', { pickup_lat: pickup.lat, pickup_lng: pickup.lng, drop_lat: vets[0].lat, drop_lng: vets[0].lng, for_pets: true }, cit.token)).estimates;
+  assert.deepEqual(petEst.map((e) => e.category_id), [cat.PET_AUTO.id, cat.PET_AMBULANCE.id]);
+  assert.ok(!estimates.some((e) => e.category_id === cat.PET_AUTO.id));
+  const d7 = await mkDriver(7, cat.PET_AUTO.id);
+  await api('POST', '/drivers/me/location', { ...pickup, accuracy: 5 }, d7.token);
+  await api('PATCH', '/drivers/me/status', { is_online: true }, d7.token);
+  const ride = { category_id: cat.PET_AUTO.id, location_mode: 'manual', pickup_lat: pickup.lat, pickup_lng: pickup.lng, drop_lat: vets[0].lat, drop_lng: vets[0].lng, drop_address: vets[0].name };
+  await api('POST', '/bookings', ride, cit.token, 400); // which animal?
+  await api('POST', '/bookings', { ...ride, pet_type: 'tiger' }, cit.token, 400);
+  // Pet profiles: private to the owner; a saved pet can be picked for the ride.
+  const misty = { type: 'cat', name: ' Misty ', breed: 'Persian', gender: 'female', birth_year: 2022, weight_kg: '4.2', vaccinated_on: '2026-01-15', allergies: 'Chicken', handling_notes: 'Scratches when scared' };
+  await api('GET', '/pets', null, null, 401);
+  for (const bad of [{ name: '' }, { type: 'tiger' }, { birth_year: 1900 }, { weight_kg: 900 }, { weight_kg: 'heavy' }, { vaccinated_on: '2026-02-30' }, { vaccinated_on: '2999-01-01' }, { gender: 'x' }]) {
+    await api('POST', '/pets', { ...misty, ...bad }, cit.token, 400);
+  }
+  let { pet: saved } = await api('POST', '/pets', misty, cit.token, 201);
+  assert.deepEqual([saved.name, saved.weight_kg, saved.vaccinated_on, saved.photo_url], ['Misty', 4.2, '2026-01-15', null]);
+  saved = (await api('PUT', `/pets/${saved.id}`, { ...misty, medical_conditions: 'Asthma' }, cit.token)).pet;
+  assert.equal(saved.medical_conditions, 'Asthma');
+  await api('PUT', `/pets/${saved.id}/photo`, { image: 'data:image/png;base64,aGVsbG8=' }, cit.token, 400); // not a photo
+  const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  saved = (await api('PUT', `/pets/${saved.id}/photo`, { image: `data:image/png;base64,${PNG}` }, cit.token)).pet;
+  assert.equal((await fetch(`${BASE}${saved.photo_url}`)).headers.get('content-type'), 'image/png');
+  // Another account can neither see, change, delete nor book with it.
+  assert.deepEqual((await api('GET', '/pets', null, d7.token)).pets, []);
+  await api('PUT', `/pets/${saved.id}`, misty, d7.token, 404);
+  await api('DELETE', `/pets/${saved.id}`, null, d7.token, 404);
+  const { pet: foreign } = await api('POST', '/pets', { type: 'dog', name: 'Rex' }, d7.token, 201);
+  await api('POST', '/bookings', { ...ride, pet_id: foreign.id }, cit.token, 404);
+  ok('pet profiles: add, edit, photo, checks on every field, private to the owner');
+  const { booking: pet } = await api('POST', '/bookings', { ...ride, pet_id: saved.id }, cit.token, 201); // allowed during the SOS trip
+  assert.equal(pet.offered_driver_id, d7.user.driver.id);
+  assert.equal((await api('GET', '/bookings/active', null, cit.token)).booking.id, sos.id); // the person's trip comes first
+  await api('POST', '/bookings', { ...ride, pet_type: 'dog' }, cit.token, 409); // one pet trip at a time
+  await api('POST', `/bookings/${pet.id}/change-service`, { category_id: cat.MINI_VAN.id }, cit.token, 409);
+  await api('POST', `/bookings/${sos.id}/change-service`, { category_id: cat.PET_AUTO.id }, cit.token, 400);
+  const petSeen = (await api('GET', `/bookings/${pet.id}`, null, d7.token)).booking;
+  assert.deepEqual([petSeen.pet_type, petSeen.pet_name, petSeen.for_pets, petSeen.medical], ['cat', 'Misty', true, null]); // the owner's medical card stays private
+  assert.deepEqual([petSeen.pet.breed, petSeen.pet.handling_notes, petSeen.pet.weight_kg], ['Persian', 'Scratches when scared', 4.2]); // the driver sees the pet's
+  await api('POST', '/blood/requests', { booking_id: pet.id, blood_group: 'O+' }, cit.token, 400);
+  for (const step of ['accept', 'arrived', 'picked-up']) await api('POST', `/bookings/${pet.id}/${step}`, {}, d7.token);
+  const petDone = (await api('POST', `/bookings/${pet.id}/complete`, { description: 'Dropped at the clinic.' }, d7.token)).booking;
+  assert.equal(petDone.pet, null); // hidden once the trip ends
+  await api('DELETE', `/pets/${saved.id}`, null, cit.token);
+  assert.deepEqual((await api('GET', '/pets', null, cit.token)).pets, []);
+  assert.equal((await api('GET', `/bookings/${pet.id}`, null, cit.token)).booking.pet_name, 'Misty'); // history survives
+  assert.ok(petDone.final_fare >= Number(cat.PET_AUTO.min_fare) && petDone.final_fare <= Number(cat.PET_AUTO.max_fare));
+  await api('PATCH', '/drivers/me/status', { is_online: false }, d7.token);
+  ok(`pet auto takes a cat to ${vets[0].name} (₹${petDone.final_fare}): own vet list, no switching with ambulances, no medical card or blood request`);
 
   // --- First-aid chat (runs without an AI key: the built-in guide answers) ---
   await api('POST', '/assistant', { messages: [{ role: 'user', text: 'hi' }] }, null, 401);

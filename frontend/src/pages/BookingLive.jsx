@@ -8,8 +8,26 @@ import { useSocketEvent, useSocketConnected } from '../lib/socket';
 import { useAuth } from '../lib/auth';
 import Avatar from '../components/Avatar';
 import { Medical } from '../components/BookingBits';
+import { PetCard } from '../components/PetBits';
 import BloodRequest from '../components/BloodRequest';
-import { ago, dt, inr, CATEGORY_ICON } from '../lib/format';
+import { ago, dt, inr, petLabel, wordsFor, BEST_FOR } from '../lib/format';
+import Vehicle, { Road } from '../components/Vehicle';
+
+/** What is happening right now, in one line. */
+function headline(b) {
+  const eta = b.driver?.eta_min;
+  const name = b.on_site_only ? 'First-aid rider' : b.for_pets ? b.category_name : 'Ambulance';
+  const { place } = wordsFor(b.category_code);
+  switch (b.status) {
+    case 'searching': return `Finding your ${b.on_site_only ? 'first-aid rider' : b.for_pets ? b.category_name : 'ambulance'}`;
+    case 'accepted': return eta != null ? `${name} arrives in ${eta} min` : `${name} is on the way`;
+    case 'arrived': return `${name} is here`;
+    case 'picked_up': return eta != null && b.drop_lat != null ? `At the ${place} in ${eta} min` : `On the way to the ${place}`;
+    case 'completed': return b.on_site_only ? 'First aid completed' : 'Trip completed';
+    case 'cancelled': return 'Booking cancelled';
+    default: return 'No driver found';
+  }
+}
 
 export default function BookingLive() {
   const { id } = useParams();
@@ -106,8 +124,8 @@ export default function BookingLive() {
     return [
       { id: 'pickup', kind: 'pickup', label: 'P', lat: b.pickup_lat, lng: b.pickup_lng },
       showTransfer && hospital.pin && { id: 'drop', kind: 'drop', label: 'H', ...hospital.pin },
-      b.drop_lat != null && { id: 'drop', kind: 'drop', label: 'H', lat: b.drop_lat, lng: b.drop_lng },
-      b.driver && b.is_active && b.driver.lat != null && { id: 'driver', kind: 'driver', emoji: CATEGORY_ICON[b.category_code], lat: b.driver.lat, lng: b.driver.lng },
+      b.drop_lat != null && { id: 'drop', kind: 'drop', label: b.for_pets ? 'V' : 'H', lat: b.drop_lat, lng: b.drop_lng },
+      b.driver && b.is_active && b.driver.lat != null && { id: 'driver', kind: 'driver', vehicle: b.category_code, alert: true, lat: b.driver.lat, lng: b.driver.lng },
     ].filter(Boolean);
   }, [b, showTransfer, hospital.pin]);
 
@@ -117,7 +135,8 @@ export default function BookingLive() {
 
   const isCitizen = b.citizen_id === user?.id;
   const onSite = b.on_site_only; // First-Aid Bike: treats on the spot, never transports
-  const canChange = isCitizen && !b.parent && (onSite ? ['searching', 'accepted'] : ['searching', 'accepted', 'arrived']).includes(b.status);
+  const { place } = wordsFor(b.category_code);
+  const canChange = isCitizen && !b.parent && !b.for_pets && (onSite ? ['searching', 'accepted'] : ['searching', 'accepted', 'arrived']).includes(b.status);
   const canCancel = isCitizen && ['searching', 'accepted', 'arrived', 'no_driver'].includes(b.status);
 
   return (
@@ -127,23 +146,24 @@ export default function BookingLive() {
         <div className="sheet-head">
           <div>
             <div className="muted tiny">{b.is_sos && <b className="text-red">🆘 SOS · </b>}Booking #{b.id} · {dt(b.created_at)}</div>
-            <h2 className="sheet-title">{CATEGORY_ICON[b.category_code]} {b.category_name}</h2>
+            <h2 className="sheet-title">{headline(b)}</h2>
+            <div className="muted small title-sub">{b.category_name}</div>
           </div>
           <div className="right">
-            <StatusChip status={b.status} onSite={onSite} />
+            <StatusChip status={b.status} onSite={onSite} pet={b.for_pets} />
             {b.is_active && <div className={`live ${live ? 'on' : ''}`}>{live ? '● Live' : '○ Reconnecting'}</div>}
           </div>
         </div>
 
-        <Stepper status={b.status} onSite={onSite} />
+        <Stepper status={b.status} onSite={onSite} pet={b.for_pets} />
         {b.parent && (
           <div className="hint">🏥 Hospital transfer after <Link to={`/booking/${b.parent.id}`}>first aid #{b.parent.id}</Link> · fixed price {inr(b.flat_fare)}</div>
         )}
         {err && <div className="alert alert-error">{err}</div>}
 
         {b.status === 'searching' && (
-          <div className="searching">
-            <div className="pulse" />
+          <div className="searching col">
+            <Road codes={[b.category_code]} />
             <div>
               <b>Finding the nearest {b.category_name}…</b>
               <div className="muted small">{b.offered_driver_id ? 'A driver is reviewing your request.' : 'Waiting for an available driver nearby.'}</div>
@@ -153,7 +173,7 @@ export default function BookingLive() {
 
         {b.status === 'no_driver' && (
           <div className="alert alert-warn">
-            No {b.category_name} accepted within 5 minutes. Try again, or call <a href="tel:108">108</a>.
+            No {b.category_name} accepted within 5 minutes. Try again{b.for_pets ? ', or call your vet for advice' : <>, or call <a href="tel:108">108</a></>}.
             <div className="btn-row">
               <button className="btn btn-dark btn-sm" disabled={busy} onClick={() => act('retry')}>Search again</button>
             </div>
@@ -167,7 +187,7 @@ export default function BookingLive() {
               <b>{b.driver.name}</b>
               <div className="muted small">{b.driver.vehicle_number} · {b.driver.category_name}</div>
               {b.route && b.driver.distance_km != null && (
-                <div className="muted small">{b.driver.distance_km} km {b.route.approximate ? 'in a straight line (road route unavailable)' : 'by road'} to {b.status === 'picked_up' ? 'hospital' : 'you'}</div>
+                <div className="muted small">{b.driver.distance_km} km {b.route.approximate ? 'in a straight line (road route unavailable)' : 'by road'} to {b.status === 'picked_up' ? `the ${place}` : 'you'}</div>
               )}
               <div className="muted tiny">Location updated {ago(b.driver.location_updated_at)}</div>
             </div>
@@ -183,32 +203,34 @@ export default function BookingLive() {
               : <a className="btn btn-dark grow" href={`tel:${b.driver.phone}`}>📞 Call {b.driver.phone}</a>}
           </div>
         )}
-        {b.is_active && user.id === b.citizen_id && user.emergency_contact_phone && (
+        {b.is_active && !b.for_pets && user.id === b.citizen_id && user.emergency_contact_phone && (
           <a className="btn btn-ghost btn-block" href={`tel:${user.emergency_contact_phone}`}>📞 Call {user.emergency_contact_name} (emergency contact)</a>
         )}
         {b.is_active && user.id !== b.citizen_id && <Medical m={b.medical} />}
         {b.status === 'arrived' && <div className="alert alert-ok">{onSite ? 'Your first-aid responder is with you and giving first aid.' : 'Your driver has arrived at the pickup point.'}</div>}
 
+        <PetCard p={b.pet} />
         {b.is_active && b.case && <CaseCard c={b.case} vitals />}
 
         <div className="kv">
           <div><span>Pickup</span><b>{b.pickup_address || `${Number(b.pickup_lat).toFixed(5)}, ${Number(b.pickup_lng).toFixed(5)}`}</b></div>
           {(b.drop_address || b.drop_lat != null) && <div><span>Destination</span><b>{b.drop_address || 'Pinned on map'}</b></div>}
+          {petLabel(b) && <div><span>Pet</span><b>{petLabel(b)}</b></div>}
           {b.patient_notes && <div><span>Notes</span><b>{b.patient_notes}</b></div>}
           {b.status !== 'completed' && <div><span>Estimated fare</span><b>{inr(b.estimated_fare)}</b></div>}
           {Number(b.change_fee) > 0 && <div><span>Service change fee</span><b>{inr(b.change_fee)}</b></div>}
         </div>
 
-        {(isCitizen || user.is_admin || b.driver?.user_id === user.id) && <BloodRequest b={b} reload={load} />}
+        {!b.for_pets && (isCitizen || user.is_admin || b.driver?.user_id === user.id) && <BloodRequest b={b} reload={load} />}
 
         {showChange && (
           <div className="change-box">
             <b>Change service</b>
             <p className="muted small">A ₹1,000 service-change fee is added. Your current driver will be released and we'll find a new one.</p>
-            {cats.filter((c) => c.id !== b.category_id).map((c) => (
+            {cats.filter((c) => c.id !== b.category_id && !c.for_pets).map((c) => (
               <button key={c.id} className="service-row" disabled={busy} onClick={() => act('change-service', { category_id: c.id })}>
-                <span className="service-row-icon">{CATEGORY_ICON[c.code]}</span>
-                <span className="grow"><b>{c.name}</b></span>
+                <span className="veh-slot"><Vehicle code={c.code} /></span>
+                <span className="grow"><b>{c.name}</b>{BEST_FOR[c.code] && <span className="muted tiny block">{BEST_FOR[c.code]}</span>}</span>
                 <span className="service-row-price">+₹1,000</span>
               </button>
             ))}
@@ -238,8 +260,8 @@ export default function BookingLive() {
         {b.status === 'completed' && (
           <>
             <div className="goodluck">
-              <div className="goodluck-emoji">💚</div>
-              <b>Wishing a speedy recovery — good luck!</b>
+              <div className="goodluck-emoji">{b.for_pets ? '🐾' : '💚'}</div>
+              <b>{b.for_pets ? `Hope the vet visit goes well${b.pet_name ? `, ${b.pet_name}` : ''}!` : 'Wishing a speedy recovery — good luck!'}</b>
               <p className="muted small">{onSite ? 'First aid completed' : 'Trip completed'} {dt(b.completed_at)}{b.driver ? ` with ${b.driver.name}` : ''}.</p>
             </div>
             {isCitizen && b.transfer && (
@@ -252,7 +274,7 @@ export default function BookingLive() {
             )}
             {isCitizen && b.can_request_transfer && showTransfer && (
               <div className="change-box transfer-cta">
-                <b>🚐 Take me to hospital</b>
+                <b>Take me to hospital</b>
                 <p className="muted small">A Mini Van Ambulance will pick the patient up from the same place. This costs an extra {inr(b.transfer_fee)}.</p>
                 <input aria-label="Hospital name (optional)" value={hospital.name} onChange={(e) => setHospital((h) => ({ ...h, name: e.target.value }))} placeholder="Hospital name (optional)" maxLength={255} />
                 <p className="muted tiny">{hospital.pin ? 'Hospital pin set. Tap the map again to move it.' : 'You can also tap the map to pin the hospital (optional).'}</p>
