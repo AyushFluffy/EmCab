@@ -43,7 +43,7 @@ app.use('/api/drivers', require('./routes/drivers'));
 app.use('/api/profile', require('./routes/profile').profile);
 app.use('/api/avatars', require('./routes/profile').photos);
 app.use('/api/payments', require('./routes/payments').payments);
-app.use('/api/blood', require('./routes/blood'));
+app.use('/api/blood', require('./routes/blood').router);
 app.use('/api/hospitals', require('./routes/hospitals'));
 app.use('/api/assistant', require('./routes/assistant'));
 app.use('/api/admin', require('./routes/admin'));

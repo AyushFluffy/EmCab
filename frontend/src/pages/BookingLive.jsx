@@ -60,7 +60,8 @@ export default function BookingLive() {
   });
   useSocketEvent('driver:location', (p) => {
     if (String(p.booking_id) !== String(id)) return;
-    setB((cur) => (cur && cur.driver ? { ...cur, driver: { ...cur.driver, lat: p.lat, lng: p.lng, eta_min: p.eta_min, location_updated_at: p.at } } : cur));
+    if (p.route_id && p.route_id !== b?.route?.id) load(); // the driver took another road: fetch the new route
+    setB((cur) => (cur && cur.driver ? { ...cur, driver: { ...cur.driver, lat: p.lat, lng: p.lng, eta_min: p.eta_min, distance_km: p.distance_km, along_km: p.along_km, location_updated_at: p.at } } : cur));
   });
 
   // Fit map once the booking first loads.
@@ -121,7 +122,7 @@ export default function BookingLive() {
 
   return (
     <div className="split">
-      <MapView className="split-map" center={{ lat: b.pickup_lat, lng: b.pickup_lng }} markers={markers} fitKey={fitKey} onClick={(lat, lng) => showTransfer && setHospital((h) => ({ ...h, pin: { lat, lng } }))} />
+      <MapView className="split-map" center={{ lat: b.pickup_lat, lng: b.pickup_lng }} markers={markers} route={b.route} rider={b.route && { id: 'driver', along: b.driver?.along_km }} fitKey={fitKey} onClick={(lat, lng) => showTransfer && setHospital((h) => ({ ...h, pin: { lat, lng } }))} />
       <aside className="sheet">
         <div className="sheet-head">
           <div>
@@ -165,6 +166,9 @@ export default function BookingLive() {
             <div className="grow">
               <b>{b.driver.name}</b>
               <div className="muted small">{b.driver.vehicle_number} · {b.driver.category_name}</div>
+              {b.route && b.driver.distance_km != null && (
+                <div className="muted small">{b.driver.distance_km} km {b.route.approximate ? 'in a straight line (road route unavailable)' : 'by road'} to {b.status === 'picked_up' ? 'hospital' : 'you'}</div>
+              )}
               <div className="muted tiny">Location updated {ago(b.driver.location_updated_at)}</div>
             </div>
             <div className="eta">

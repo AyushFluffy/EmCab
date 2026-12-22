@@ -4,6 +4,7 @@ const { query, one, transaction } = require('../config/db');
 const { requireAuth, requireCitizen, requireDriver } = require('../middleware/auth');
 const { HttpError, ah, requireFields, lat, lng, optStr } = require('../utils');
 const pricing = require('../services/pricing');
+const routing = require('../services/routing');
 const matching = require('../services/matching');
 const { emitToUser } = require('../services/realtime');
 const { getBookingDetail, loadAuthorized, BIKE } = require('../services/bookingView');
@@ -45,10 +46,29 @@ async function nearbyDrivers(categoryId, pickup, excludeUserId) {
   return { nearest: rows[0] || null, count: rows.length };
 }
 
-async function estimateFor(category, pickup, dropPoint, userId) {
-  const drop = category.code === BIKE ? null : dropPoint; // the bike never drives to a hospital
-  const { nearest, count } = await nearbyDrivers(category.id, pickup, userId);
-  const est = pricing.estimate(category, { pickup, drop, driverPos: nearest });
+/** Estimates for several categories at once, using road distances. `wait` caps the time spent on routing. */
+async function estimatesFor(categories, pickup, drop, userId, wait = 3000) {
+  const near = [];
+  for (const c of categories) near.push(await nearbyDrivers(c.id, pickup, userId));
+  const starts = near.filter((n) => n.nearest).map((n) => n.nearest);
+  const [route, approaches] = await Promise.all([
+    drop && categories.some((c) => c.code !== BIKE) ? routing.getRoute(pickup, drop, { wait }) : null,
+    starts.length ? routing.getDistances(starts, pickup, { wait }) : [],
+  ]);
+  const estimates = categories.map((c, i) => {
+    const { nearest, count } = near[i];
+    const approach = nearest ? approaches[starts.indexOf(nearest)] : null;
+    const trip = c.code === BIKE ? null : route; // the bike never drives to a hospital
+    return describeEstimate(c, { nearest, count, approach, trip });
+  });
+  return { estimates, route };
+}
+
+const estimateFor = async (category, pickup, drop, userId, wait) =>
+  (await estimatesFor([category], pickup, drop, userId, wait)).estimates[0];
+
+function describeEstimate(category, { nearest, count, approach, trip }) {
+  const est = pricing.estimate(category, { approachKm: approach?.km, tripKm: trip?.km });
   return {
     category_id: category.id,
     estimated_fare: est.total,
@@ -57,6 +77,7 @@ async function estimateFor(category, pickup, dropPoint, userId) {
     approach_km: est.approachKm,
     eta_min: nearest ? pricing.etaMinutes(est.approachKm, category) : null,
     drivers_available: count,
+    approximate: !!(approach?.approximate || trip?.approximate), // straight line: no road route available
     breakdown: est,
   };
 }
@@ -70,8 +91,7 @@ router.post('/estimate', requireCitizen, ah(async (req, res) => {
   }
   // No category given: estimate every active category (used by the service picker).
   const cats = await query('SELECT * FROM service_categories WHERE is_active = 1 ORDER BY sort_order');
-  const estimates = [];
-  for (const c of cats) estimates.push(await estimateFor(c, pickup, drop, req.user.id));
+  const { estimates, route } = await estimatesFor(cats, pickup, drop, req.user.id);
   // Positions of online drivers nearby, to draw on the map (like ride-hailing apps).
   const dist = pricing.SQL_DISTANCE('d.current_lat', 'd.current_lng');
   const nearby = await query(
@@ -82,7 +102,11 @@ router.post('/estimate', requireCitizen, ah(async (req, res) => {
      HAVING distance_km <= 10 ORDER BY distance_km LIMIT 20`,
     [pickup.lat, pickup.lat, pickup.lng, req.user.id, config.locationFreshSec]
   );
-  res.json({ estimates, nearby_drivers: nearby.map(({ lat, lng, category_code }) => ({ lat, lng, category_code })) });
+  res.json({
+    estimates,
+    route: route && { points: route.points, km: pricing.round2(route.km), approximate: route.approximate }, // pickup → hospital
+    nearby_drivers: nearby.map(({ lat, lng, category_code }) => ({ lat, lng, category_code })),
+  });
 }));
 
 const activeBooking = (userId) => one(
@@ -92,7 +116,8 @@ const activeBooking = (userId) => one(
 
 /** Save a booking and offer it to the nearest driver. */
 async function createBooking(user, { category, mode, pickup, drop, pickupAddress, dropAddress, notes, sos = false }) {
-  const est = await estimateFor(category, pickup, drop, user.id);
+  // SOS: don't hold the call up for routing; the price uses road distance again when a driver accepts.
+  const est = await estimateFor(category, pickup, drop, user.id, sos ? 1000 : undefined);
   const r = await query(
     `INSERT INTO bookings (citizen_id, category_id, location_mode, pickup_lat, pickup_lng, pickup_address,
                            drop_lat, drop_lng, drop_address, patient_notes, estimated_km, estimated_fare, is_sos)
@@ -341,12 +366,16 @@ router.post('/:id/accept', requireDriver, ah(async (req, res) => {
   const b = await one('SELECT * FROM bookings WHERE id = ?', [id]);
   if (!b || b.offered_driver_id !== me.id || b.status !== 'searching') throw new HttpError(409, 'This offer is no longer available');
 
-  // Re-price with the driver's real approach distance.
+  // Re-price with the road distance from where this driver really is.
   const category = await getCategory(b.category_id);
   const pickup = { lat: b.pickup_lat, lng: b.pickup_lng };
   const drop = b.drop_lat != null ? { lat: b.drop_lat, lng: b.drop_lng } : null;
   const driverPos = me.current_lat != null ? { lat: me.current_lat, lng: me.current_lng } : null;
-  const est = pricing.estimate(category, { pickup, drop, driverPos });
+  const [approach, trip] = await Promise.all([
+    driverPos && routing.getRoute(driverPos, pickup, { wait: 2500 }),
+    drop && routing.getRoute(pickup, drop, { wait: 2500 }),
+  ]);
+  const est = pricing.estimate(category, { approachKm: approach?.km, tripKm: trip?.km });
   const fare = b.flat_fare != null ? Number(b.flat_fare) : pricing.round2(est.total + Number(b.change_fee));
 
   const r = await query(
@@ -413,7 +442,7 @@ router.post('/:id/complete', requireDriver, ah(async (req, res) => {
     throw new HttpError(409, `${onSite ? 'You must arrive before finishing first aid' : 'Patient must be on board to complete'} (currently '${b.status}')`);
   }
   const gpsKm = await trackedKm(id);
-  // Bill the real GPS distance, but never less than the straight-line estimate (covers sparse GPS).
+  // Bill the real GPS distance, but never less than the road-distance estimate (covers sparse GPS).
   const km = Math.max(gpsKm, Number(b.estimated_km) || 0);
   const minutes = Math.max(1, (Number(b.elapsed_sec) || 0) / 60);
   const fare = b.flat_fare != null
@@ -440,6 +469,7 @@ router.post('/:id/complete', requireDriver, ah(async (req, res) => {
         fare.night_multiplier, fare.subtotal, fare.band_adjustment, fare.change_fee, fare.total]
     );
   });
+  routing.endTrip(id);
   notifyStatus(b, 'completed');
   res.json({ booking: await getBookingDetail(id) });
 }));

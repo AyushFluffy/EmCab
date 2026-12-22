@@ -22,7 +22,7 @@ Errors: `{ "error": "message" }` with 4xx/5xx status.
 ## Bookings (citizen)
 | Method | Path | Body | Notes |
 |---|---|---|---|
-| POST | `/bookings/estimate` | `category_id, pickup_lat, pickup_lng, drop_lat?, drop_lng?` | `{estimated_fare, km, eta_min, nearest_driver_km, drivers_available}` |
+| POST | `/bookings/estimate` | `category_id, pickup_lat, pickup_lng, drop_lat?, drop_lng?` | `{estimated_fare, km, trip_km, approach_km, eta_min, drivers_available, approximate}` by road; without `category_id`: `{estimates, route, nearby_drivers}` |
 | POST | `/bookings` | `category_id, location_mode, pickup_lat, pickup_lng, pickup_address?, drop_lat?, drop_lng?, drop_address?, patient_notes?` | 201 `{booking}`; 409 if active booking exists |
 | GET | `/bookings` | – | own history (citizen) |
 | GET | `/bookings/active` | – | current active booking or `null` |
@@ -84,7 +84,7 @@ Connect with `auth: { token: <jwt> }`. The server places each socket in room `us
 | `booking:offer` | booking summary + `expires_in_sec` | offered driver |
 | `booking:offer_revoked` | `{booking_id}` | driver whose offer expired / was cancelled |
 | `booking:updated` | `{booking_id, status}` | citizen and driver |
-| `driver:location` | `{booking_id, lat, lng, eta_min, at}` | citizen of active booking |
+| `driver:location` | `{booking_id, lat, lng, eta_min, distance_km, along_km, route_id, at}` | citizen of active booking |
 
 ## Demo (only when DEMO_MODE=true)
 | GET | `/config` | – | `{demo_mode}` |

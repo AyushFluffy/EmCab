@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import { splitRoute } from '../lib/route';
 
 /**
  * One map component, two providers:
@@ -10,12 +11,15 @@ import 'leaflet/dist/leaflet.css';
  * Props:
  *  center      {lat,lng} initial / re-centre point (re-centres when centerKey changes)
  *  markers     [{id, lat, lng, kind: 'pickup'|'drop'|'driver'|'me', label?, draggable?}]
+ *  route       {id, points: [[lat,lng], …], approximate} road line to draw (dashed when it is only a straight line)
+ *  rider       {id: marker id, along: km} the marker travelling on `route`; it glides along the road between GPS fixes
  *  onClick     (lat, lng) => void
  *  onDragEnd   (id, lat, lng) => void
  *  fitKey      when this value changes, the map fits all markers
  */
 const GKEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY;
 const COLORS = { pickup: '#E11D2E', drop: '#2563EB', driver: '#0B0B0C', me: '#0B0B0C' };
+const GLIDE_MS = 1300; // just under the time between two GPS fixes of a simulated drive
 const EMOJI = { driver: '🚑', me: '📍' };
 
 let googlePromise = null;
@@ -60,11 +64,27 @@ function googleIcon(g, m) {
   };
 }
 
-export default function MapView({ center, markers = [], onClick, onDragEnd, fitKey, centerKey, zoom = 14, className = '' }) {
+/** One line on either map. */
+function drawLine(provider, map, points, { color, width, opacity = 1, dashed }) {
+  if (provider === 'google') {
+    const toPath = (pts) => pts.map(([lat, lng]) => ({ lat, lng }));
+    const dash = { icon: { path: 'M 0,-1 0,1', strokeOpacity: opacity, strokeColor: color, scale: 3 }, offset: '0', repeat: '14px' };
+    const line = new window.google.maps.Polyline({
+      map, path: toPath(points), strokeColor: color, strokeWeight: width, clickable: false, ...(dashed ? { strokeOpacity: 0, icons: [dash] } : { strokeOpacity: opacity }),
+    });
+    return { set: (pts) => line.setPath(toPath(pts)), remove: () => line.setMap(null) };
+  }
+  const line = L.polyline(points, { color, weight: width, opacity, dashArray: dashed ? '6 10' : undefined, interactive: false }).addTo(map);
+  return { set: (pts) => line.setLatLngs(pts), remove: () => line.remove() };
+}
+
+export default function MapView({ center, markers = [], route = null, rider = null, onClick, onDragEnd, fitKey, centerKey, zoom = 14, className = '' }) {
   const el = useRef(null);
   const map = useRef(null);
   const objs = useRef(new Map());
   const provider = useRef(null);
+  const lines = useRef(null); // { id, whole, ahead }
+  const ride = useRef({ route: null, along: null, frame: 0 }); // where the rider is drawn right now
   const cbs = useRef({});
   cbs.current = { onClick, onDragEnd };
   const [ready, setReady] = useState(false);
@@ -92,7 +112,7 @@ export default function MapView({ center, markers = [], onClick, onDragEnd, fitK
       const m = L.map(el.current, { zoomControl: true, attributionControl: true }).setView([start.lat, start.lng], startZoom);
       L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 19,
-        attribution: '&copy; OpenStreetMap contributors',
+        attribution: '&copy; OpenStreetMap contributors | Routes: OSRM',
       }).addTo(m);
       m.on('click', (e) => cbs.current.onClick?.(e.latlng.lat, e.latlng.lng));
       map.current = m;
@@ -105,15 +125,21 @@ export default function MapView({ center, markers = [], onClick, onDragEnd, fitK
     });
     ro.observe(el.current);
     const objects = objs.current;
+    const riding = ride.current;
     return () => {
       ro.disconnect();
       cancelled = true;
       if (provider.current === 'leaflet' && map.current) map.current.remove();
       objects.clear();
+      cancelAnimationFrame(riding.frame);
+      lines.current = null;
       map.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // The rider is moved by the road effect below, not straight to its new position.
+  const onRoad = (m) => !!route && !!rider && rider.along != null && m.id === rider.id;
 
   // Sync markers.
   useEffect(() => {
@@ -132,7 +158,7 @@ export default function MapView({ center, markers = [], onClick, onDragEnd, fitK
           obj.addListener('dragend', (e) => cbs.current.onDragEnd?.(m.id, e.latLng.lat(), e.latLng.lng()));
           objs.current.set(key, obj);
         } else {
-          obj.setPosition(pos);
+          if (!onRoad(m)) obj.setPosition(pos);
           obj.setDraggable(!!m.draggable);
         }
       } else {
@@ -144,7 +170,7 @@ export default function MapView({ center, markers = [], onClick, onDragEnd, fitK
           });
           objs.current.set(key, obj);
         } else {
-          obj.setLatLng([pos.lat, pos.lng]);
+          if (!onRoad(m)) obj.setLatLng([pos.lat, pos.lng]);
           if (m.draggable) obj.dragging?.enable();
           else obj.dragging?.disable();
         }
@@ -157,7 +183,56 @@ export default function MapView({ center, markers = [], onClick, onDragEnd, fitK
         objs.current.delete(key);
       }
     }
-  }, [ready, markers]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, markers, !route, rider?.along == null]);
+
+  // Draw the road: grey where the rider has been, red for what is ahead.
+  const routeId = route ? `${route.id}:${route.points.length}` : null;
+  useEffect(() => {
+    if (!ready || !map.current || !route) return undefined;
+    const dashed = route.approximate;
+    const whole = drawLine(provider.current, map.current, route.points, { color: '#6B7280', width: 5, opacity: 0.55, dashed });
+    const ahead = drawLine(provider.current, map.current, route.points, { color: '#E11D2E', width: 5, opacity: 0.9, dashed });
+    lines.current = { whole, ahead };
+    return () => {
+      lines.current = null;
+      if (!map.current) return; // the map itself is gone
+      whole.remove();
+      ahead.remove();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, routeId]);
+
+  // Glide the rider along the road from where it is drawn to its latest position.
+  useEffect(() => {
+    if (!ready || !route || rider?.along == null) return undefined;
+    const r = ride.current;
+    const to = rider.along;
+    const place = (along) => {
+      const { at, ahead } = splitRoute(route.points, along);
+      const obj = [...objs.current].find(([key]) => key.startsWith(`${rider.id}:`))?.[1];
+      if (provider.current === 'google') obj?.setPosition({ lat: at[0], lng: at[1] });
+      else obj?.setLatLng(at);
+      lines.current?.ahead.set(ahead);
+      r.along = along;
+    };
+    // New road, or moved backwards: go straight there. Otherwise animate.
+    const from = r.route === routeId && r.along != null && to > r.along ? r.along : to;
+    r.route = routeId;
+    if (from === to || document.hidden) {
+      place(to);
+      return undefined;
+    }
+    const start = performance.now();
+    const step = (now) => {
+      const f = Math.min(1, Math.max(0, now - start) / GLIDE_MS);
+      place(from + (to - from) * f);
+      if (f < 1) r.frame = requestAnimationFrame(step);
+    };
+    r.frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(r.frame);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, routeId, rider?.id, rider?.along]);
 
   // Re-centre on request.
   useEffect(() => {
@@ -175,6 +250,7 @@ export default function MapView({ center, markers = [], onClick, onDragEnd, fitK
   useEffect(() => {
     if (!ready || !map.current || fitKey === undefined) return;
     const pts = markers.filter((m) => m.lat != null).map((m) => [Number(m.lat), Number(m.lng)]);
+    if (route) pts.push(...route.points);
     if (pts.length === 0) return;
     if (pts.length === 1) {
       if (provider.current === 'google') map.current.panTo({ lat: pts[0][0], lng: pts[0][1] });

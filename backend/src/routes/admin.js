@@ -14,7 +14,9 @@ router.get('/stats', ah(async (req, res) => {
   const byStatus = await query('SELECT status, COUNT(*) AS n FROM bookings GROUP BY status');
   const revenue = await one(`SELECT COALESCE(SUM(final_fare),0) AS total FROM bookings WHERE status = 'completed'`);
   const today = await one('SELECT COUNT(*) AS n FROM bookings WHERE created_at >= CURDATE()');
+  const blood = await one(`SELECT COUNT(*) AS n FROM blood_requests WHERE status = 'open'`);
   res.json({
+    open_blood_requests: blood.n,
     users: users.n,
     drivers_total: Number(drivers.total),
     drivers_online: Number(drivers.online),
@@ -150,6 +152,51 @@ router.post('/payouts', ah(async (req, res) => {
   const row = await one('SELECT * FROM driver_payouts WHERE id = ?', [payout.id]);
   emitToUser(payout.user_id, 'payout:sent', { id: row.id, amount: row.amount, trips: row.trips });
   res.status(201).json({ payout: row });
+}));
+
+/** Blood donors: how many can give each group today, every request with its outcome, and the donor list. */
+router.get('/blood', ah(async (req, res) => {
+  const { GAP_DAYS, RESTED, NOT_ON_TRIP } = require('./blood');
+  const { BLOOD } = require('../services/medical');
+  const demo = `%${config.demoDomain}`;
+  const byGroup = await query(
+    `SELECT u.blood_group, COUNT(*) AS donors, SUM(${RESTED} AND ${NOT_ON_TRIP}) AS available
+       FROM users u WHERE u.blood_donor = 1 AND u.blood_group IS NOT NULL AND u.email NOT LIKE ? GROUP BY u.blood_group`,
+    [demo]
+  );
+  const groups = BLOOD.map((g) => {
+    const r = byGroup.find((x) => x.blood_group === g);
+    return { blood_group: g, donors: r ? Number(r.donors) : 0, available: r ? Number(r.available) : 0 };
+  });
+  const requests = await query(
+    `SELECT r.id, r.booking_id, r.blood_group, r.hospital, r.units_needed, r.donors_alerted, r.alerted_at, r.status,
+            r.created_at, r.closed_at, ru.full_name AS requested_by_name, cu.full_name AS patient_name,
+            (SELECT COUNT(*) FROM blood_responses x WHERE x.request_id = r.id) AS offered,
+            (SELECT COUNT(*) FROM blood_responses x WHERE x.request_id = r.id AND x.status = 'donated') AS donated
+       FROM blood_requests r JOIN users ru ON ru.id = r.requested_by JOIN bookings b ON b.id = r.booking_id
+       JOIN users cu ON cu.id = b.citizen_id
+      ORDER BY (r.status = 'open') DESC, r.id DESC LIMIT 100`
+  );
+  const donors = await query(
+    `SELECT u.id, u.full_name, u.phone, u.blood_group, u.donations_count,
+            DATE_FORMAT(u.last_donated_at, '%Y-%m-%d') AS last_donated_at, ${RESTED} AS rested
+       FROM users u WHERE u.blood_donor = 1 AND u.blood_group IS NOT NULL AND u.email NOT LIKE ?
+      ORDER BY u.donations_count DESC, u.full_name LIMIT 500`,
+    [demo]
+  );
+  const totals = await one(
+    `SELECT (SELECT COUNT(*) FROM blood_responses WHERE status = 'donated') AS donations,
+            (SELECT COUNT(*) FROM blood_requests WHERE status = 'open') AS open_requests,
+            (SELECT COUNT(*) FROM blood_requests r WHERE (SELECT COUNT(*) FROM blood_responses x
+              WHERE x.request_id = r.id AND x.status = 'donated') >= r.units_needed) AS fulfilled`
+  );
+  res.json({
+    gap_days: GAP_DAYS,
+    totals: { donors: donors.length, donations: Number(totals.donations), open_requests: Number(totals.open_requests), fulfilled: Number(totals.fulfilled) },
+    groups,
+    requests: requests.map((r) => ({ ...r, offered: Number(r.offered), donated: Number(r.donated) })),
+    donors: donors.map((d) => ({ ...d, rested: !!d.rested })),
+  });
 }));
 
 router.get('/users', ah(async (req, res) => {

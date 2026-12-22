@@ -19,6 +19,8 @@ CREATE TABLE IF NOT EXISTS users (
   emergency_contact_name VARCHAR(120) NULL,
   emergency_contact_phone VARCHAR(20) NULL,
   blood_donor TINYINT(1) NOT NULL DEFAULT 0, -- willing to be alerted to give blood in an emergency
+  last_donated_at DATE NULL,             -- donors rest 90 days between donations and are not alerted meanwhile
+  donations_count INT NOT NULL DEFAULT 0,
   password_changed_at INT UNSIGNED NULL, -- unix time; logins issued before this are signed out
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
@@ -209,6 +211,9 @@ CREATE TABLE IF NOT EXISTS blood_requests (
   requested_by INT NOT NULL,
   blood_group VARCHAR(5) NOT NULL,
   hospital VARCHAR(160) NULL,
+  units_needed TINYINT NOT NULL DEFAULT 1,  -- closes by itself once this many donors have given
+  donors_alerted INT NOT NULL DEFAULT 0,
+  alerted_at DATETIME NULL,
   status ENUM('open','closed') NOT NULL DEFAULT 'open',
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   closed_at DATETIME NULL,
@@ -221,6 +226,8 @@ CREATE TABLE IF NOT EXISTS blood_responses (
   id INT AUTO_INCREMENT PRIMARY KEY,
   request_id INT NOT NULL,
   donor_id INT NOT NULL,
+  status ENUM('offered','donated','not_needed') NOT NULL DEFAULT 'offered', -- set by the family, crew or an admin
+  marked_at DATETIME NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY (request_id, donor_id),
   FOREIGN KEY (request_id) REFERENCES blood_requests(id),

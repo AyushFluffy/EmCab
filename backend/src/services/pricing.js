@@ -70,10 +70,8 @@ function flatFare(amount, km, minutes) {
   };
 }
 
-/** Estimate: approach distance (driver -> pickup) + trip (pickup -> drop). */
-function estimate(category, { pickup, drop, driverPos }) {
-  const approachKm = driverPos ? haversineKm(driverPos.lat, driverPos.lng, pickup.lat, pickup.lng) : 0;
-  const tripKm = drop ? haversineKm(pickup.lat, pickup.lng, drop.lat, drop.lng) : 0;
+/** Estimate from road distances: approach (driver -> pickup) + trip (pickup -> drop). */
+function estimate(category, { approachKm = 0, tripKm = 0 }) {
   const km = approachKm + tripKm;
   const minutes = (km / (Number(category.avg_speed_kmh) || 35)) * 60;
   return { approachKm: round2(approachKm), tripKm: round2(tripKm), ...computeFare(category, km, minutes) };

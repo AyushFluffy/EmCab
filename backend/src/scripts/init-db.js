@@ -37,12 +37,17 @@ const config = require('../config/env');
     ['blood_group', 'VARCHAR(5) NULL'], ['allergies', 'VARCHAR(255) NULL'], ['medical_conditions', 'VARCHAR(255) NULL'],
     ['emergency_contact_name', 'VARCHAR(120) NULL'], ['emergency_contact_phone', 'VARCHAR(20) NULL'],
     ['blood_donor', 'TINYINT(1) NOT NULL DEFAULT 0'], ['password_changed_at', 'INT UNSIGNED NULL'],
+    ['last_donated_at', 'DATE NULL'], ['donations_count', 'INT NOT NULL DEFAULT 0'],
   ];
   for (const [name, type] of userCols) await addColumn(name, `ADD COLUMN ${name} ${type}`, 'users');
   await addColumn('payout_upi', 'ADD COLUMN payout_upi VARCHAR(100) NULL AFTER location_updated_at', 'drivers');
   const bankCols = [['bank_holder', 'VARCHAR(120) NULL'], ['bank_name', 'VARCHAR(80) NULL'], ['bank_ifsc', 'CHAR(11) NULL'],
     ['bank_account_enc', 'VARCHAR(255) NULL'], ['bank_last4', 'CHAR(4) NULL'], ['bank_updated_at', 'DATETIME NULL']];
   for (const [name, type] of bankCols) await addColumn(name, `ADD COLUMN ${name} ${type}`, 'drivers');
+  const bloodCols = [['units_needed', 'TINYINT NOT NULL DEFAULT 1'], ['donors_alerted', 'INT NOT NULL DEFAULT 0'], ['alerted_at', 'DATETIME NULL']];
+  for (const [name, type] of bloodCols) await addColumn(name, `ADD COLUMN ${name} ${type} AFTER hospital`, 'blood_requests');
+  await addColumn('status', `ADD COLUMN status ENUM('offered','donated','not_needed') NOT NULL DEFAULT 'offered' AFTER donor_id`, 'blood_responses');
+  await addColumn('marked_at', 'ADD COLUMN marked_at DATETIME NULL AFTER status', 'blood_responses');
   await addColumn('payout_id', 'ADD COLUMN payout_id INT NULL AFTER final_fare, ADD INDEX idx_bookings_payout (driver_id, payout_id)');
   // Hospitals: replace the whole list from database/hospitals.json (bookings keep their own copy of the name).
   const hospitals = JSON.parse(fs.readFileSync(path.join(dbDir, 'hospitals.json'), 'utf8'));

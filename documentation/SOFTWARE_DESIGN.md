@@ -43,7 +43,7 @@
 
 ### 3.2 Live tracking
 - Driver browser: `navigator.geolocation.watchPosition` → `POST /api/drivers/me/location` (throttled ~3 s).
-- Server updates `drivers.current_lat/lng`; if the driver has an active booking it inserts into `driver_locations` and emits `driver:location {lat,lng,eta_min}` to the citizen's room.
+- Server updates `drivers.current_lat/lng`; if the driver has an active booking it inserts into `driver_locations` and emits `driver:location {lat,lng,eta_min,distance_km,along_km,route_id}` (distance and ETA along the road route, see `services/routing.js`) to the citizen's room.
 - Nothing is simulated: if no GPS fixes arrive, the citizen's map simply shows the last known position and its timestamp.
 
 ### 3.3 Change service

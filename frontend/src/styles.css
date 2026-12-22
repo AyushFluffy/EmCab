@@ -436,3 +436,16 @@ label.check input { width: 20px; height: 20px; margin-top: 2px; flex: none; acce
 .hosp-row:hover, .hosp-row.on { border-color: var(--ink); }
 .hosp-chip { margin-left: 0.35rem; padding: 0.05rem 0.4rem; font-size: 0.68rem; }
 
+/* Blood donors: trip panel, donor card, admin supply grid */
+.blood-head { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.donor { flex-wrap: wrap; }
+.donor-actions { display: inline-flex; gap: 0.4rem; }
+.donor-card { display: flex; align-items: center; gap: 1rem; padding: 1rem; margin: 0.5rem 0 1rem; border-radius: 16px; background: #fff; border: 2px solid var(--red-soft); flex-wrap: wrap; }
+.donor-group { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; background: var(--red); color: #fff; font-weight: 800; font-size: 1.3rem; flex: none; }
+.stat-blood { border-color: var(--red); }
+.stat-blood b { color: var(--red); }
+.blood-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 0.6rem; margin-bottom: 1.2rem; }
+.blood-group { display: grid; gap: 0.1rem; text-align: left; padding: 0.7rem 0.8rem; border-radius: 12px; border: 1px solid var(--line); background: #fff; cursor: pointer; font: inherit; color: var(--ink); }
+.blood-group b { font-size: 1.3rem; color: var(--red); }
+.blood-group.low { border-color: var(--amber); background: var(--amber-soft); }
+.blood-group.on { outline: 2px solid var(--ink); }

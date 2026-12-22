@@ -28,6 +28,7 @@ export default function Book() {
   const [demo, setDemo] = useState(false);
   const [transferFee, setTransferFee] = useState(null);
   const [nearby, setNearby] = useState([]);
+  const [route, setRoute] = useState(null); // road from pickup to hospital
 
   // Redirect if there is already an active booking.
   useEffect(() => {
@@ -66,16 +67,18 @@ export default function Book() {
 
   // Live estimates for every category whenever the points change (and every 20 s for driver availability).
   useEffect(() => {
+    setRoute(null); // the old line no longer matches the pins
     if (!pickup) return undefined;
     let stop = false;
     const load = () =>
       post('/bookings/estimate', {
         pickup_lat: pickup.lat, pickup_lng: pickup.lng, drop_lat: drop?.lat, drop_lng: drop?.lng,
       })
-        .then(({ estimates, nearby_drivers }) => {
+        .then(({ estimates, nearby_drivers, route: r }) => {
           if (stop) return;
           setEstimates(Object.fromEntries(estimates.map((e) => [e.category_id, e])));
           setNearby(nearby_drivers || []);
+          setRoute(r ? { ...r, id: `${pickup.lat},${pickup.lng}>${drop?.lat},${drop?.lng}` } : null);
         })
         .catch((e) => !stop && setErr(e.message));
     // Demo mode: place simulated drivers around the new pickup first.
@@ -162,7 +165,9 @@ export default function Book() {
         className="split-map"
         center={pickup}
         centerKey={centerKey}
+        fitKey={route?.id}
         markers={markers}
+        route={selected && cats.find((c) => c.id === selected)?.code === 'FIRST_AID_BIKE' ? null : route}
         onClick={onMapClick}
         onDragEnd={onDragEnd}
       />
@@ -219,6 +224,8 @@ export default function Book() {
           </div>
         </div>
 
+        {route && <div className="hint">🛣️ {route.km} km {route.approximate ? 'in a straight line (road route unavailable)' : 'by road'} from pickup to hospital</div>}
+
         <h3 className="sheet-sub">Choose a service</h3>
         <div className="service-list">
           {cats.map((c) => {
@@ -255,7 +262,7 @@ export default function Book() {
         <button className="btn btn-red btn-block btn-lg sticky-cta" disabled={!pickup || !selected || busy} onClick={book}>
           {busy ? 'Booking…' : sel ? `Book ${sel.name}${selEst ? ` · ${inr(selEst.estimated_fare)}` : ''}` : 'Select a service'}
         </button>
-        <p className="muted tiny center">Estimate is based on distance, time and location. Final fare uses the actual route.</p>
+        <p className="muted tiny center">Estimate is based on road distance, time and location. Final fare uses the actual route.</p>
       </aside>
     </div>
   );

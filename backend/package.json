@@ -10,6 +10,7 @@
     "db:init": "node src/scripts/init-db.js",
     "create-admin": "node src/scripts/create-admin.js",
     "test:e2e": "node tests/e2e.test.js",
+    "test:routing": "node tests/routing.test.js",
     "test:demo": "node tests/demo.test.js",
     "test:assistant": "node tests/assistant.test.js"
   },

@@ -20,6 +20,9 @@ const config = {
   searchTimeoutSec: num(process.env.SEARCH_TIMEOUT_SEC, 300),
   matchRadiusKm: num(process.env.MATCH_RADIUS_KM, 50),
   locationFreshSec: num(process.env.LOCATION_FRESH_SEC, 300),
+  // OSRM server for road routes and distances. "off" = straight lines only.
+  routingUrl: process.env.ROUTING_URL === 'off' ? '' : (process.env.ROUTING_URL || 'https://router.project-osrm.org').replace(/\/+$/, ''),
+  routingGapMs: 0, // set below
   serviceChangeFee: num(process.env.SERVICE_CHANGE_FEE, 1000),
   hospitalTransferFee: num(process.env.HOSPITAL_TRANSFER_FEE, 2000),
   transferWindowMin: num(process.env.TRANSFER_WINDOW_MIN, 120),
@@ -47,6 +50,9 @@ const config = {
   demoCaseGapSec: num(process.env.DEMO_CASE_GAP_SEC, 20),
   demoDomain: '@demo.emcab.local', // email suffix of every simulated driver and patient
 };
+// The free public server allows about one request per second; your own server has no such limit.
+config.routingGapMs = num(process.env.ROUTING_GAP_MS, config.routingUrl.includes('router.project-osrm.org') ? 1000 : 0);
+
 // Without email set up, a reset link can be shown on screen for local testing only (default: in demo mode).
 config.showResetLink = !config.smtp.host && (process.env.SHOW_RESET_LINK ? process.env.SHOW_RESET_LINK === 'true' : config.demoMode);
 

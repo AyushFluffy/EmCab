@@ -5,12 +5,15 @@ import { Medical, StatusChip, Stepper } from '../components/BookingBits';
 import { CaseCard, SeverityChip } from '../components/CaseCard';
 import { get, patch, post } from '../lib/api';
 import { useSocketEvent, useSocketConnected } from '../lib/socket';
+import BloodRequest from '../components/BloodRequest';
 import { geoErrorMessage, kmBetween } from '../lib/geo';
+import { splitRoute } from '../lib/route';
 import { ago, coord, directionsUrl, inr, CATEGORY_ICON } from '../lib/format';
 
 const SEND_EVERY_MS = 3000;
 const HEARTBEAT_MS = 60000; // re-send when parked, so a still driver keeps receiving requests
-const DRIVE_STEPS = 15; // simulated drive: one step per second
+// Simulated drive: one step per second, each covering the same road distance.
+const driveSteps = (km) => Math.min(40, Math.max(15, Math.ceil(km / 0.15)));
 
 // The simulated position survives a page refresh during the trip.
 const simKey = (id) => `emcab_sim_${id}`;
@@ -94,7 +97,7 @@ export default function DriverDashboard() {
   const live = useSocketConnected();
   const [state, setState] = useState(null); // {driver, offer, active}
   const [simPos, setSimPos] = useState(null); // position during a simulated drive
-  const [drive, setDrive] = useState(null); // {tripId, status, from, to, step} while simulating
+  const [drive, setDrive] = useState(null); // {tripId, points, km, start, step, steps} while simulating
   const gps = useDriverGps(!state || !!simPos);
   const [demo, setDemo] = useState(false);
   const [stats, setStats] = useState(null);
@@ -137,6 +140,7 @@ export default function DriverDashboard() {
   useSocketEvent('booking:offer', load);
   useSocketEvent('booking:offer_revoked', load);
   useSocketEvent('booking:updated', load);
+  useSocketEvent('blood:response', load);
 
   useEffect(() => {
     if (!state?.offer) return undefined;
@@ -171,19 +175,22 @@ export default function DriverDashboard() {
     setReport((r) => ({ ...r, treatment_given: next.join('. ') }));
   };
 
-  // Simulated drive: move along the line to the target, posting each position like real GPS.
+  // Simulated drive: follow the road to the target, posting each position like real GPS.
   useEffect(() => {
     if (!drive) return undefined;
     const t = setTimeout(async () => {
-      const f = Math.min(1, (drive.step + 1) / DRIVE_STEPS);
-      const p = { lat: drive.from.lat + (drive.to.lat - drive.from.lat) * f, lng: drive.from.lng + (drive.to.lng - drive.from.lng) * f };
+      const f = Math.min(1, (drive.step + 1) / drive.steps);
+      const [lat, lng] = f < 1 ? splitRoute(drive.points, drive.start + (drive.km - drive.start) * f).at : drive.points[drive.points.length - 1];
+      const p = { lat, lng };
       sessionStorage.setItem(simKey(drive.tripId), JSON.stringify(p));
       setSimPos(p);
       try {
-        const { eta_min } = await post('/drivers/me/location', { ...p, accuracy: 5 });
+        const { eta_min, distance_km, along_km, route_id } = await post('/drivers/me/location', { ...p, accuracy: 5 });
         setState((s) => (s?.active?.driver
-          ? { ...s, active: { ...s.active, driver: { ...s.active.driver, eta_min, distance_km: Math.round(kmBetween(p, drive.to) * 100) / 100 } } }
+          ? { ...s, active: { ...s.active, driver: { ...s.active.driver, eta_min, distance_km, along_km } } }
           : s));
+        if (route_id && route_id !== drive.routeId) load(); // the server has a newer road
+
         setDrive((cur) => (cur && f < 1 ? { ...cur, step: cur.step + 1 } : null));
       } catch (e) {
         setErr(e.message);
@@ -191,7 +198,7 @@ export default function DriverDashboard() {
       }
     }, 1000);
     return () => clearTimeout(t);
-  }, [drive]);
+  }, [drive, load]);
 
   const run = async (fn) => {
     setBusy(true);
@@ -271,13 +278,18 @@ export default function DriverDashboard() {
   const navTarget = a && (a.status === 'picked_up' && a.drop_lat != null ? { lat: a.drop_lat, lng: a.drop_lng } : { lat: a.pickup_lat, lng: a.pickup_lng });
   const driving = a && (a.status === 'accepted' || (a.status === 'picked_up' && a.drop_lat != null)); // on the road right now
   const atTarget = driving && driverPos && kmBetween(driverPos, navTarget) < 0.05;
-  const offerKm = o && driverPos ? kmBetween(driverPos, { lat: o.pickup_lat, lng: o.pickup_lng }) : null;
-  const offerTripKm = o?.drop_lat != null ? kmBetween({ lat: o.pickup_lat, lng: o.pickup_lng }, { lat: o.drop_lat, lng: o.drop_lng }) : null;
+  const offerKm = o?.approach_km ?? null; // by road
+  const offerTripKm = o?.trip_km ?? null;
+  const startDrive = () => {
+    const { id: routeId, points, km } = a.route;
+    const start = a.driver.along_km;
+    setDrive({ tripId: a.id, routeId, points, km, start, step: 0, steps: driveSteps(km - start) });
+  };
   const today = stats?.trips.filter((t) => t.status === 'completed' && new Date(t.completed_at).toDateString() === new Date().toDateString()) || [];
 
   return (
     <div className="split">
-      <MapView className="split-map" center={driverPos} centerKey={centerKey} markers={markers} fitKey={fitKey} onClick={setManual} />
+      <MapView className="split-map" center={driverPos} centerKey={centerKey} markers={markers} route={a ? a.route : o?.route} rider={a?.route && { id: 'me', along: a.driver?.along_km }} fitKey={fitKey} onClick={setManual} />
       <aside className="sheet">
         <div className="sheet-head">
           <div>
@@ -367,27 +379,28 @@ export default function DriverDashboard() {
             {a.parent && <div className="hint">🏥 Hospital transfer: the patient already received first aid on the spot.</div>}
             <CaseCard c={a.case} name={a.citizen_name} kit={a.status === 'accepted'} vitals={a.status !== 'accepted'} />
             <Medical m={a.medical} />
+            <BloodRequest b={a} reload={load} />
             <div className="kv">
               <div><span>Patient contact</span><b>{a.citizen_name} · {a.is_simulated_patient ? 'simulated, no phone' : <a href={`tel:${a.citizen_phone}`}>{a.citizen_phone}</a>}</b></div>
               <div><span>Pickup</span><b>{a.pickup_address || coord({ lat: a.pickup_lat, lng: a.pickup_lng })}</b></div>
               {(a.drop_address || a.drop_lat != null) && <div><span>Destination</span><b>{a.drop_address || 'Pinned on map'}</b></div>}
               {a.patient_notes && <div><span>Notes</span><b>{a.patient_notes}</b></div>}
               <div><span>Est. fare</span><b>{inr(a.estimated_fare)}</b></div>
-              {driving && a.driver?.eta_min != null && <div><span>{a.status === 'picked_up' ? 'ETA to hospital' : 'ETA to patient'}</span><b>{a.driver.eta_min} min ({a.driver.distance_km} km)</b></div>}
+              {driving && a.driver?.eta_min != null && <div><span>{a.status === 'picked_up' ? 'ETA to hospital' : 'ETA to patient'}</span><b>{a.driver.eta_min} min ({a.driver.distance_km} km{a.route && !a.route.approximate ? ' by road' : ''})</b></div>}
             </div>
             {driving && a.case && a.is_simulated_patient && (atTarget ? (
               <div className="alert alert-ok">{a.status === 'accepted' ? 'You have reached the patient.' : `You have reached ${a.drop_address || 'the hospital'}. Finish the report to close the case.`}</div>
             ) : drive ? (
               <div>
                 <div className="small"><b>Driving to {a.status === 'accepted' ? 'the patient' : 'hospital'}…</b></div>
-                <div className="drive-bar"><i style={{ width: `${(drive.step / DRIVE_STEPS) * 100}%` }} /></div>
+                <div className="drive-bar"><i style={{ width: `${(drive.step / drive.steps) * 100}%` }} /></div>
                 <button className="btn-link" onClick={() => setDrive(null)}>Stop</button>
               </div>
             ) : (
               <button
                 className="btn btn-ghost btn-block"
-                disabled={!driverPos}
-                onClick={() => setDrive({ tripId: a.id, from: driverPos, to: { lat: Number(navTarget.lat), lng: Number(navTarget.lng) }, step: 0 })}
+                disabled={!driverPos || a.driver?.along_km == null}
+                onClick={startDrive}
               >
                 ▶ Simulate the drive to {a.status === 'accepted' ? 'the patient' : 'hospital'}
               </button>

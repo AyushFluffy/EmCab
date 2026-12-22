@@ -46,7 +46,7 @@ Non-goals (v1): online payments, hospital integrations, native mobile apps, mult
 | P1 | Four categories: First-Aid Bike, Mini Van, Mid-Size, Full-Scale — stored in DB, editable by admin. |
 | P2 | Fare = base + per-km × distance + per-min × duration, × night multiplier (22:00–06:00), clamped to the category's min/max band. |
 | P3 | Distance = driver approach (driver→pickup, when a driver is known) + trip (pickup→destination). This is the "location" component. |
-| P4 | Estimate shown before booking; final fare computed at completion from the actually tracked GPS distance and real elapsed time (falling back to straight-line distance if tracking was sparse), still clamped to the band. |
+| P4 | Estimate shown before booking; final fare computed at completion from the actually tracked GPS distance and real elapsed time (never less than the road-distance estimate), still clamped to the band. |
 | P5 | Changing service after booking costs a flat **₹1,000**, added to the final invoice. |
 | P6 | First-Aid Bike treats on the spot and never transports. After it completes, the citizen can choose **Take me to hospital**: a Mini Van Ambulance for a flat extra **₹2,000**, regardless of distance, offered for 2 hours. |
 

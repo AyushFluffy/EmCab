@@ -6,7 +6,8 @@ const { HttpError, ah, lat, lng } = require('../utils');
 const matching = require('../services/matching');
 const { emitToUser } = require('../services/realtime');
 const { getBookingDetail, etaTarget } = require('../services/bookingView');
-const { haversineKm, etaMinutes } = require('../services/pricing');
+const { haversineKm, etaMinutes, round2 } = require('../services/pricing');
+const { getRoute, tripProgress } = require('../services/routing');
 const { earnings, bankView, BANK_COLS } = require('../services/payouts');
 const { encrypt } = require('../services/secrets');
 
@@ -55,18 +56,24 @@ router.post('/me/location', ah(async (req, res) => {
       WHERE b.driver_id = ? AND b.status IN ('accepted','arrived','picked_up') LIMIT 1`,
     [me.id]
   );
-  let eta = null;
+  let progress = {};
   if (active) {
     await query('INSERT INTO driver_locations (driver_id, booking_id, lat, lng, accuracy_m) VALUES (?,?,?,?,?)', [
       me.id, active.id, pos.lat, pos.lng, accuracy,
     ]);
     const target = etaTarget(active);
-    eta = target ? etaMinutes(haversineKm(pos.lat, pos.lng, target.lat, target.lng), active) : null;
+    if (target && active.status !== 'arrived') {
+      const p = await tripProgress(active, pos, target);
+      progress = { distance_km: p.remaining_km, along_km: p.along, route_id: p.leg.id };
+    } else if (target) {
+      progress = { distance_km: round2(haversineKm(pos.lat, pos.lng, target.lat, target.lng)) };
+    }
+    progress.eta_min = progress.distance_km != null ? etaMinutes(progress.distance_km, active) : null;
     emitToUser(active.citizen_id, 'driver:location', {
-      booking_id: active.id, lat: pos.lat, lng: pos.lng, eta_min: eta, at: new Date().toISOString(),
+      booking_id: active.id, lat: pos.lat, lng: pos.lng, ...progress, at: new Date().toISOString(),
     });
   }
-  res.json({ ok: true, booking_id: active?.id || null, eta_min: eta });
+  res.json({ ok: true, booking_id: active?.id || null, eta_min: null, ...progress });
 }));
 
 router.get('/me/current', ah(async (req, res) => {
@@ -83,6 +90,16 @@ router.get('/me/current', ah(async (req, res) => {
   if (offerRow) {
     offer = await getBookingDetail(offerRow.id);
     offer.expires_in_sec = Math.max(0, config.offerTimeoutSec - Number(offerRow.age));
+    // Road distances for the offer card, and the way to the patient for the map.
+    const pickup = { lat: offer.pickup_lat, lng: offer.pickup_lng };
+    const wait = 1500;
+    const [approach, trip] = await Promise.all([
+      me.current_lat != null && getRoute({ lat: me.current_lat, lng: me.current_lng }, pickup, { wait }),
+      offer.drop_lat != null && getRoute(pickup, { lat: offer.drop_lat, lng: offer.drop_lng }, { wait }),
+    ]);
+    offer.approach_km = approach ? round2(approach.km) : null;
+    offer.trip_km = trip ? round2(trip.km) : null;
+    if (approach) offer.route = { id: `offer-${offer.id}-${approach.approximate}`, points: approach.points, km: offer.approach_km, approximate: approach.approximate };
   }
   res.json({
     driver: req.user.driver,

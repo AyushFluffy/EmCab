@@ -1,6 +1,7 @@
 const config = require('../config/env');
 const { query, one } = require('../config/db');
 const { haversineKm, etaMinutes, round2 } = require('./pricing');
+const { tripProgress, legView } = require('./routing');
 const { HttpError } = require('../utils');
 const { avatarUrl } = require('../middleware/auth');
 
@@ -39,6 +40,7 @@ async function getBookingDetail(id) {
   }
 
   b.driver = null;
+  b.route = null;
   if (b.driver_id) {
     const d = await one(
       `SELECT d.id, d.user_id, u.full_name AS name, u.phone, u.avatar_key, d.vehicle_number, d.current_lat AS lat, d.current_lng AS lng,
@@ -52,8 +54,15 @@ async function getBookingDetail(id) {
       d.avatar_url = avatarUrl(d.avatar_key);
       delete d.avatar_key;
       const target = etaTarget(b);
-      d.eta_min = target && d.lat != null ? etaMinutes(haversineKm(d.lat, d.lng, target.lat, target.lng), b) : null;
-      d.distance_km = target && d.lat != null ? round2(haversineKm(d.lat, d.lng, target.lat, target.lng)) : null;
+      const onRoad = target && d.lat != null && b.status !== 'arrived' ? await tripProgress(b, d, target) : null;
+      d.distance_km = onRoad ? onRoad.remaining_km
+        : target && d.lat != null ? round2(haversineKm(d.lat, d.lng, target.lat, target.lng)) : null;
+      d.eta_min = d.distance_km != null ? etaMinutes(d.distance_km, b) : null;
+      // The road ahead of the driver, drawn on the map, and how far along it they are.
+      if (onRoad) {
+        b.route = legView(onRoad.leg);
+        d.along_km = onRoad.along;
+      }
     }
     b.driver = d;
   }
@@ -65,10 +74,10 @@ async function getBookingDetail(id) {
     [id]
   );
   // The latest emergency blood request for this trip, with the donors who answered.
-  b.blood_request = await one('SELECT id, blood_group, hospital, status, created_at FROM blood_requests WHERE booking_id = ? ORDER BY id DESC LIMIT 1', [id]);
+  b.blood_request = await one('SELECT id, blood_group, hospital, units_needed, donors_alerted, alerted_at, status, created_at, closed_at FROM blood_requests WHERE booking_id = ? ORDER BY id DESC LIMIT 1', [id]);
   if (b.blood_request) {
     b.blood_request.donors = await query(
-      `SELECT u.full_name AS name, u.phone, u.blood_group, u.email LIKE ? AS is_simulated, r.created_at
+      `SELECT u.id AS donor_id, u.full_name AS name, u.phone, u.blood_group, u.email LIKE ? AS is_simulated, r.status, r.created_at
          FROM blood_responses r JOIN users u ON u.id = r.donor_id WHERE r.request_id = ? ORDER BY r.id`,
       [`%${config.demoDomain}`, b.blood_request.id]
     );

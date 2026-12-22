@@ -110,7 +110,7 @@ function nextEvent(socket, event, pred = () => true, ms = 15000) {
   const mv = estimates.find((e) => e.category_id === cat.MINI_VAN.id);
   const bike = estimates.find((e) => e.category_id === cat.FIRST_AID_BIKE.id);
   assert.equal(bike.estimated_fare, 350);
-  assert.ok(mv.estimated_fare >= 1500 && mv.estimated_fare <= 2500, `mini van fare ${mv.estimated_fare}`);
+  assert.ok(mv.estimated_fare >= Number(cat.MINI_VAN.min_fare) && mv.estimated_fare <= Number(cat.MINI_VAN.max_fare), `mini van fare ${mv.estimated_fare}`);
   assert.ok(mv.drivers_available >= 2);
   ok(`estimates within bands (bike ₹${bike.estimated_fare}, mini van ₹${mv.estimated_fare}, ${mv.drivers_available} vans nearby)`);
 
@@ -275,7 +275,7 @@ function nextEvent(socket, event, pred = () => true, ms = 15000) {
   await pay('card', { booking_id: booking.id, brand: 'visa', last4: '1111' }, d1.token, 404); // not their trip
   const card = await pay('card', { booking_id: booking.id, brand: 'visa', last4: '1111', number: '4111111111111111' }, cit.token, 201);
   assert.equal(card.payment.status, 'paid');
-  assert.equal(Number(card.payment.amount), 4000);
+  assert.equal(Number(card.payment.amount), Number((await api('GET', `/bookings/${booking.id}`, null, cit.token)).booking.invoice.total));
   assert.equal(card.payment.card_last4, '1111');
   await pay('card', { booking_id: booking.id, brand: 'visa', last4: '1111' }, cit.token, 409); // already paid
   await pay('netbanking', { booking_id: b3.id, bank: 'Nope Bank', approved: true }, cit.token, 400);
@@ -355,6 +355,11 @@ function nextEvent(socket, event, pred = () => true, ms = 15000) {
   const { hospitals: near } = await api('GET', `/hospitals?lat=${pickup.lat}&lng=${pickup.lng}`, null, cit.token);
   assert.equal(near.length, 8);
   assert.ok(near.every((h) => h.for_ambulance && h.distance_km < 10 && h.name));
+  // Eye, dental and similar places are never suggested, even right next to one (Koramangala, Minto).
+  for (const [lat, lng] of [[12.9352, 77.6245], [12.9600, 77.5730]]) {
+    const { hospitals: hs } = await api('GET', `/hospitals?lat=${lat}&lng=${lng}`, null, cit.token);
+    assert.ok(hs.length && hs.every((h) => !/\beye\b|ophthal|dent(al|ist)|ayurved/i.test(h.name)), hs.map((h) => h.name).join(', '));
+  }
   const { hospitals: found } = await api('GET', `/hospitals?lat=${pickup.lat}&lng=${pickup.lng}&q=manipal`, null, cit.token);
   assert.ok(found.length > 0 && found.every((h) => /manipal/i.test(`${h.name} ${h.area} ${h.address}`)));
   ok('hospital list: nearest suitable Bengaluru hospitals, search by name');
@@ -413,6 +418,64 @@ function nextEvent(socket, event, pred = () => true, ms = 15000) {
   await api('POST', `/blood/requests/${br.id}/close`, {}, cit.token);
   assert.equal((await api('GET', '/blood/requests', null, donorO.token)).requests.length, 0);
   ok('sign-up saves medical card and donor choice; blood request alerts only compatible donors; responders shared with family');
+
+  // --- Blood donors: count before asking, record donations, 90-day rest, admin view ---
+  await api('GET', '/blood/donors/count?blood_group=Q', null, cit.token, 400);
+  const cnt = await api('GET', '/blood/donors/count?blood_group=O%2B', null, cit.token);
+  assert.deepEqual(cnt.can_give, ['O+', 'O-']);
+  assert.ok(cnt.eligible >= 1); // donorO (O-) can give
+  const oNeg = async () => (await api('GET', '/blood/donors/count?blood_group=O-', null, cit.token)).eligible;
+  const oNegBefore = await oNeg();
+  await api('POST', '/blood/requests', { booking_id: sos.id, units_needed: 9 }, cit.token, 400);
+  const { request: br2 } = await api('POST', '/blood/requests', { booking_id: sos.id, units_needed: 2 }, cit.token, 201);
+  assert.equal(br2.units_needed, 2);
+  assert.ok(br2.donors_alerted >= 1 && br2.alerted_at);
+  await api('POST', `/blood/requests/${br2.id}/realert`, {}, cit.token, 429); // just alerted
+  await api('POST', `/blood/requests/${br2.id}/realert`, {}, donorA.token, 404); // not theirs
+  await api('POST', `/blood/requests/${br2.id}/donors/${donorO.user.id}`, { status: 'donated' }, cit.token, 404); // has not answered
+  await api('POST', `/blood/requests/${br2.id}/respond`, {}, donorO.token);
+  await api('POST', `/blood/requests/${br2.id}/donors/${donorO.user.id}`, { status: 'maybe' }, cit.token, 400);
+  await api('POST', `/blood/requests/${br2.id}/donors/${donorO.user.id}`, { status: 'donated' }, donorA.token, 404);
+  const thanksSock = await socketFor(donorO.token);
+  const thanks = nextEvent(thanksSock, 'blood:thanks');
+  const marked = await api('POST', `/blood/requests/${br2.id}/donors/${donorO.user.id}`, { status: 'donated' }, cit.token);
+  assert.equal(marked.request_closed, false); // 1 of 2 units
+  assert.equal((await thanks).request_id, br2.id);
+  thanksSock.close();
+  await api('POST', `/blood/requests/${br2.id}/donors/${donorO.user.id}`, { status: 'not_needed' }, cit.token, 409); // already donated
+  let det3 = (await api('GET', `/bookings/${sos.id}`, null, cit.token)).booking;
+  assert.equal(det3.blood_request.donors[0].status, 'donated');
+  assert.equal(det3.blood_request.status, 'open');
+  const meO = await api('GET', '/blood/me', null, donorO.token);
+  assert.equal(meO.donations_count, 1);
+  assert.equal(meO.eligible, false);
+  assert.ok(meO.next_eligible_on);
+  assert.equal(meO.history[0].status, 'donated');
+  const feedO = await api('GET', '/blood/requests', null, donorO.token);
+  assert.equal(feedO.eligible, false);
+  assert.equal(await oNeg(), oNegBefore - 1); // a resting donor is not counted
+  // Logging a donation made elsewhere
+  await api('POST', '/blood/me/donation', { date: '2999-01-01' }, donorA.token, 400);
+  await api('POST', '/blood/me/donation', { date: 'yesterday' }, donorA.token, 400);
+  await api('POST', '/blood/me/donation', { date: new Date().toISOString().slice(0, 10) }, d1.token, 403); // not a donor
+  const ydate = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+  await api('POST', '/blood/me/donation', { date: ydate }, donorA.token);
+  const meA = await api('GET', '/blood/me', null, donorA.token);
+  assert.equal(meA.donations_count, 1);
+  assert.equal(meA.eligible, false);
+  // Admin sees supply and the request; others cannot
+  await api('GET', '/admin/blood', null, cit.token, 403);
+  const ab = await api('GET', '/admin/blood', null, admin.token);
+  assert.equal(ab.groups.length, 8);
+  const bRow = ab.requests.find((x) => x.id === br2.id);
+  assert.equal(bRow.donated, 1);
+  assert.equal(bRow.offered, 1);
+  assert.equal(bRow.status, 'open');
+  assert.ok(ab.donors.some((d) => d.id === donorO.user.id && d.donations_count === 1 && !d.rested));
+  assert.ok((await api('GET', '/admin/stats', null, admin.token)).open_blood_requests >= 1);
+  await api('POST', `/blood/requests/${br2.id}/close`, {}, admin.token);
+  assert.equal((await api('GET', '/admin/blood', null, admin.token)).requests.find((x) => x.id === br2.id).status, 'closed');
+  ok('blood: donor count before asking, units, donations recorded with thanks, 90-day rest, logged donations, admin view');
 
   await api('POST', `/bookings/${sos.id}/cancel`, {}, cit.token);
   assert.equal((await api('GET', `/bookings/${sos.id}`, null, cit.token)).booking.medical, null); // hidden once the trip ends

@@ -140,8 +140,16 @@ After a trip is completed, the invoice shows **Pay ₹…** (and History shows *
 
 Test it with `DEMO_MODE=true DEMO_STEP_MS=300 DEMO_CASE_GAP_SEC=3 npm start` and `npm run test:demo`. Use a separate database from `test:e2e`, which expects no simulated drivers.
 
+### Road routes
+Vehicles follow real streets, and distances, ETAs and fares use road distance. Routes come from an OSRM server (OpenStreetMap roads), handled in `backend/src/services/routing.js`.
+- The map shows the road ahead in red and the part already driven in grey. A real driver's marker comes from their GPS; if they take another road, a new route is fetched.
+- The default is OSRM's free public demo server: about one request per second, no uptime promise. It receives trip coordinates, never names. For real use, run your own OSRM and set `ROUTING_URL` in `backend/.env`.
+- If the router can't be reached, bookings still work: the app uses a straight line, drawn dashed and labelled as such.
+- Which driver is offered a booking first is still decided by straight-line distance.
+- Test: `npm run test:routing` (needs no database or internet).
+
 ## 9. Pricing
 `fare = clamp((base + per_km × km + per_min × minutes) × night, min, max) + change fees`, whole rupees.
-`km` = driver approach + pickup→hospital. The final invoice uses the driver's real GPS track (never less than the straight-line estimate) and real elapsed time. Bands: Bike ₹350 · Mini Van ₹1,500–2,500 · Mid-Size ₹3,000–5,000 · Full-Scale ₹5,000–15,000 (editable in Admin → Pricing).
+`km` = driver approach + pickup→hospital. The final invoice uses the driver's real GPS track (never less than the road-distance estimate) and real elapsed time. Bands: Bike ₹350 · Mini Van ₹1,500–2,500 · Mid-Size ₹3,000–5,000 · Full-Scale ₹5,000–15,000 (editable in Admin → Pricing).
 
 **First-Aid Bike:** goes to the pickup, treats the patient on the spot and finishes there (₹350); it never transports. Afterwards the citizen can tap **Take me to hospital**, which sends a Mini Van Ambulance to the same place for a flat extra ₹2,000, as its own booking with its own invoice.

@@ -2,9 +2,10 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { get, post, put } from '../lib/api';
 import { StatusChip } from '../components/BookingBits';
+import { useSocketEvent } from '../lib/socket';
 import { ago, dt, inr, STATUS_LABEL } from '../lib/format';
 
-const TABS = ['Bookings', 'Payments', 'Payouts', 'Drivers', 'Pricing', 'Users'];
+const TABS = ['Bookings', 'Payments', 'Payouts', 'Drivers', 'Blood', 'Pricing', 'Users'];
 
 export default function Admin() {
   const [tab, setTab] = useState('Bookings');
@@ -32,6 +33,7 @@ export default function Admin() {
           <div className="stat"><span>Completed</span><b>{stats.bookings_by_status.completed || 0}</b></div>
           <div className="stat"><span>Revenue</span><b>{inr(stats.revenue)}</b></div>
           <div className="stat"><span>Users</span><b>{stats.users}</b></div>
+          <div className={`stat${stats.open_blood_requests ? ' stat-blood' : ''}`}><span>Open blood requests</span><b>{stats.open_blood_requests}</b></div>
         </div>
       )}
       <div className="tabs">
@@ -43,6 +45,7 @@ export default function Admin() {
       {tab === 'Payments' && <Payments />}
       {tab === 'Payouts' && <Payouts />}
       {tab === 'Drivers' && <Drivers />}
+      {tab === 'Blood' && <Blood />}
       {tab === 'Pricing' && <Pricing />}
       {tab === 'Users' && <Users />}
     </div>
@@ -424,6 +427,125 @@ function Pricing() {
           </tbody>
         </table>
       </div>
+    </div>
+  );
+}
+
+const day = (s) => (s ? new Date(`${s}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
+
+/** Blood donors: supply per group, every request and its outcome, and the donor register. */
+function Blood() {
+  const [data, setData] = useState(null);
+  const [err, setErr] = useState(null);
+  const [msg, setMsg] = useState(null);
+  const [busy, setBusy] = useState(null);
+  const [filter, setFilter] = useState('');
+  const load = useCallback(() => get('/admin/blood').then(setData).catch((e) => setErr(e.message)), []);
+  useEffect(() => {
+    load();
+    const t = setInterval(load, 15000);
+    return () => clearInterval(t);
+  }, [load]);
+  useSocketEvent('blood:response', load);
+
+  const act = async (id, path, done) => {
+    setBusy(id);
+    setMsg(null);
+    try {
+      const res = await post(`/blood/requests/${id}/${path}`);
+      setMsg({ type: 'ok', text: done(res) });
+      await load();
+    } catch (e) {
+      setMsg({ type: 'error', text: e.message });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  if (err) return <div className="alert alert-error">{err}</div>;
+  if (!data) return <div className="spinner" />;
+  const donors = filter ? data.donors.filter((d) => d.blood_group === filter) : data.donors;
+  return (
+    <div>
+      <div className="stats">
+        <div className="stat"><span>Registered donors</span><b>{data.totals.donors}</b></div>
+        <div className="stat"><span>Donations recorded</span><b>{data.totals.donations}</b></div>
+        <div className="stat"><span>Requests fulfilled</span><b>{data.totals.fulfilled}</b></div>
+        <div className={`stat${data.totals.open_requests ? ' stat-blood' : ''}`}><span>Open requests</span><b>{data.totals.open_requests}</b></div>
+      </div>
+
+      <h3>Donors available by blood group</h3>
+      <p className="muted small">Available = signed up as a donor, rested {data.gap_days} days since their last donation, and not driving a trip. Groups with fewer than 3 available donors are marked low.</p>
+      <div className="blood-groups">
+        {data.groups.map((g) => (
+          <button key={g.blood_group} className={`blood-group${g.available < 3 ? ' low' : ''}${filter === g.blood_group ? ' on' : ''}`}
+            onClick={() => setFilter(filter === g.blood_group ? '' : g.blood_group)} title="Show these donors below">
+            <b>{g.blood_group}</b>
+            <span>{g.available} available</span>
+            <span className="tiny">{g.donors} registered{g.available < 3 ? ' · low' : ''}</span>
+          </button>
+        ))}
+      </div>
+
+      <h3>Requests</h3>
+      {msg && <div className={`alert alert-${msg.type}`}>{msg.text}</div>}
+      {data.requests.length === 0 ? <div className="empty">No blood requests yet.</div> : (
+        <div className="table-wrap">
+          <table className="table">
+            <thead><tr><th>#</th><th>Group</th><th>Trip</th><th>Hospital</th><th>Asked by</th><th>Alerted</th><th>Answers</th><th>Donated</th><th>Status</th><th /></tr></thead>
+            <tbody>
+              {data.requests.map((r) => (
+                <tr key={r.id}>
+                  <td>{r.id}</td>
+                  <td><span className="chip chip-cancelled">{r.blood_group}</span></td>
+                  <td><Link to={`/booking/${r.booking_id}`}>#{r.booking_id}</Link><div className="muted tiny">{r.patient_name}</div></td>
+                  <td>{r.hospital || '—'}</td>
+                  <td>{r.requested_by_name}<div className="muted tiny">{ago(r.created_at)}</div></td>
+                  <td>{r.donors_alerted}<div className="muted tiny">{r.alerted_at ? ago(r.alerted_at) : ''}</div></td>
+                  <td>{r.offered}</td>
+                  <td><b>{r.donated}</b> / {r.units_needed}</td>
+                  <td>
+                    {r.status === 'open' ? <span className="chip chip-searching">Open</span>
+                      : r.donated >= r.units_needed ? <span className="chip chip-completed">Fulfilled</span>
+                        : <span className="chip">Closed</span>}
+                    {r.closed_at && <div className="muted tiny">{dt(r.closed_at)}</div>}
+                  </td>
+                  <td>
+                    {r.status === 'open' && (
+                      <div className="btn-row">
+                        <button className="btn btn-sm btn-outline-red" disabled={busy === r.id}
+                          onClick={() => act(r.id, 'realert', (x) => (x.donors_alerted ? `Request #${r.id}: ${x.donors_alerted} more donors alerted.` : `Request #${r.id}: every available donor was already alerted.`))}>Alert again</button>
+                        <button className="btn btn-sm btn-ghost" disabled={busy === r.id} onClick={() => act(r.id, 'close', () => `Request #${r.id} closed.`)}>Close</button>
+                      </div>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <h3>Donor register{filter ? ` · ${filter}` : ''} {filter && <button className="btn-link small" onClick={() => setFilter('')}>show all</button>}</h3>
+      {donors.length === 0 ? <div className="empty">No donors{filter ? ` with ${filter}` : ''} yet.</div> : (
+        <div className="table-wrap">
+          <table className="table">
+            <thead><tr><th>Name</th><th>Group</th><th>Phone</th><th>Donations</th><th>Last given</th><th>Status</th></tr></thead>
+            <tbody>
+              {donors.map((d) => (
+                <tr key={d.id}>
+                  <td>{d.full_name}</td>
+                  <td><span className="chip chip-cancelled">{d.blood_group}</span></td>
+                  <td>{d.phone}</td>
+                  <td>{d.donations_count}</td>
+                  <td>{day(d.last_donated_at)}</td>
+                  <td>{d.rested ? <span className="chip chip-completed">Can donate</span> : <span className="chip">Resting</span>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }

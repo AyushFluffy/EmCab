@@ -21,6 +21,7 @@ const { HttpError } = require('../utils');
 const { emitToUser, isConnected } = require('./realtime');
 const { pickCase, transferCase } = require('./cases');
 const hospitals = require('./hospitals');
+const { tripProgress, pointAt } = require('./routing');
 
 const DEMO_DOMAIN = config.demoDomain;
 const NAMES = [
@@ -36,7 +37,10 @@ const PATIENTS = [
 /** Not a dialable number, so nobody rings a stranger from a demo screen. */
 const fakePhone = () => `00000${String(crypto.randomInt(100000)).padStart(5, '0')}`;
 const PLATE = () => `KA0${1 + Math.floor(Math.random() * 9)}${String.fromCharCode(65 + Math.floor(Math.random() * 26))}${String.fromCharCode(65 + Math.floor(Math.random() * 26))}${1000 + Math.floor(Math.random() * 9000)}`;
-const STEPS = 12; // GPS fixes per leg (pickup leg and hospital leg)
+// Simulated drive: one GPS fix per STEP_KM of road, within these limits per leg.
+const STEP_KM = 0.15;
+const MIN_STEPS = 12;
+const MAX_STEPS = 40;
 
 const tokens = new Map();
 const tokenFor = (userId) => {
@@ -265,26 +269,29 @@ async function feedRealDrivers() {
 }
 
 // ---------------- bot loop ----------------
-const legs = new Map(); // `${bookingId}:${phase}` -> { from, to, i }
 const waits = new Map(); // bookingId -> ticks waited at pickup
+const chosen = new Map(); // bookingId -> hospital picked by the simulated driver when the patient gave none
+const roadless = new Map(); // bookingId -> ticks spent waiting for a road route
 
-async function stepToward(userId, bookingId, phase, from, to) {
-  const key = `${bookingId}:${phase}`;
-  if (!legs.has(key)) legs.set(key, { from, to, i: 0 });
-  const leg = legs.get(key);
-  leg.i += 1;
-  const t = Math.min(1, leg.i / STEPS);
-  const jitter = t < 1 ? 0.00015 : 0; // small wobble so the path looks like driving, ends exactly on target
-  await call(userId, 'POST', '/drivers/me/location', {
-    lat: leg.from.lat + (leg.to.lat - leg.from.lat) * t + (Math.random() - 0.5) * jitter,
-    lng: leg.from.lng + (leg.to.lng - leg.from.lng) * t + (Math.random() - 0.5) * jitter,
-    accuracy: 5,
-  });
-  if (t >= 1) {
-    legs.delete(key);
-    return true;
+/**
+ * One GPS fix further along the road to the target. Every step covers the same road distance, so a
+ * longer route takes longer. Returns true once there.
+ */
+async function stepAlongRoad(userId, booking, here, target) {
+  const { leg } = await tripProgress(booking, here, target);
+  // Give the router a moment before settling for a straight line.
+  const waited = roadless.get(booking.id) || 0;
+  if (leg.approximate && config.routingUrl && waited < 4) {
+    roadless.set(booking.id, waited + 1);
+    return false;
   }
-  return false;
+  const steps = Math.min(MAX_STEPS, Math.max(MIN_STEPS, Math.ceil(leg.km / STEP_KM)));
+  leg.along = Math.min(leg.km, leg.along + leg.km / steps);
+  const there = leg.km - leg.along < 0.001;
+  const [lat, lng] = there ? [target.lat, target.lng] : pointAt(leg.points, leg.along);
+  await call(userId, 'POST', '/drivers/me/location', { lat, lng, accuracy: 5 });
+  if (there) roadless.delete(booking.id);
+  return there;
 }
 
 async function driveOne(d) {
@@ -309,7 +316,7 @@ async function driveOne(d) {
   }
   const pickup = { lat: Number(b.pickup_lat), lng: Number(b.pickup_lng) };
   if (b.status === 'accepted') {
-    if (await stepToward(d.user_id, b.id, 'pickup', here, pickup)) await call(d.user_id, 'POST', `/bookings/${b.id}/arrived`);
+    if (await stepAlongRoad(d.user_id, b, here, pickup)) await call(d.user_id, 'POST', `/bookings/${b.id}/arrived`);
   } else if (b.status === 'arrived') {
     const w = (waits.get(b.id) || 0) + 1;
     waits.set(b.id, w);
@@ -325,19 +332,16 @@ async function driveOne(d) {
     }
   } else if (b.status === 'picked_up') {
     // No hospital chosen → drive to a real hospital near the pickup.
-    const key = `${b.id}:drop`;
-    if (!legs.has(key) && b.drop_lat == null) {
-      const h = await caseHospital(pickup);
-      legs.set(key, { from: here, to: { lat: h.lat, lng: h.lng }, i: 0, name: h.name });
-    }
-    const chosen = legs.get(key)?.name;
-    const drop = b.drop_lat != null ? { lat: Number(b.drop_lat), lng: Number(b.drop_lng) } : null;
-    if (await stepToward(d.user_id, b.id, 'drop', here, drop || here)) {
+    if (b.drop_lat == null && !chosen.has(b.id)) chosen.set(b.id, await caseHospital(pickup));
+    const own = chosen.get(b.id);
+    const target = own || { lat: Number(b.drop_lat), lng: Number(b.drop_lng) };
+    if (await stepAlongRoad(d.user_id, b, here, target)) {
+      chosen.delete(b.id);
       const k = (await one('SELECT outcome, care_steps FROM simulated_cases WHERE booking_id = ?', [b.id])) || {};
       await call(d.user_id, 'POST', `/bookings/${b.id}/complete`, {
         description: k.outcome || 'Patient taken to hospital in a stable condition.',
         treatment_given: (k.care_steps || []).join('. '),
-        hospital_name: b.drop_address || chosen || 'Nearest hospital',
+        hospital_name: b.drop_address || own?.name || 'Nearest hospital',
       });
     }
   }
