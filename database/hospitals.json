@@ -2007,7 +2007,7 @@
 "pincode": "560040",
 "lat": 12.96497,
 "lng": 77.538984,
-"priority": 2
+"priority": 3
 },
 {
 "name": "Blossoms Hospital",
@@ -2637,7 +2637,7 @@
 "pincode": "560078",
 "lat": 12.905509,
 "lng": 77.585835,
-"priority": 2
+"priority": 3
 },
 {
 "name": "Cloud Nine Hospital - 17th Cross",
@@ -3057,7 +3057,7 @@
 "pincode": "560095",
 "lat": 12.941211,
 "lng": 77.623899,
-"priority": 1
+"priority": 3
 },
 {
 "name": "Devi Hospital",
@@ -3237,7 +3237,7 @@
 "pincode": "560104",
 "lat": 12.958691,
 "lng": 77.535267,
-"priority": 1
+"priority": 3
 },
 {
 "name": "Dr Agarwal's Eye Hospital",
@@ -3312,7 +3312,7 @@
 "pincode": "560068",
 "lat": 12.924274,
 "lng": 77.568093,
-"priority": 0
+"priority": 3
 },
 {
 "name": "Dr Mohan Nursing Home",
@@ -3612,7 +3612,7 @@
 "pincode": "560002",
 "lat": 12.968031,
 "lng": 77.587822,
-"priority": 1
+"priority": 3
 },
 {
 "name": "Dr. Rudrappa's Hospital",
@@ -4137,7 +4137,7 @@
 "pincode": null,
 "lat": 13.029222,
 "lng": 77.569375,
-"priority": 0
+"priority": 3
 },
 {
 "name": "Fathima Hospital",
@@ -4182,7 +4182,7 @@
 "pincode": "560034",
 "lat": 12.934422,
 "lng": 77.629979,
-"priority": 1
+"priority": 3
 },
 {
 "name": "Fortis Hospital",
@@ -4437,7 +4437,7 @@
 "pincode": "560008",
 "lat": 12.962951,
 "lng": 77.641871,
-"priority": 2
+"priority": 3
 },
 {
 "name": "Gleneagles Global Hospitals",
@@ -5187,7 +5187,7 @@
 "pincode": "560066",
 "lat": 12.956686,
 "lng": 77.741928,
-"priority": 0
+"priority": 3
 },
 {
 "name": "HAL Hospital",
@@ -6132,7 +6132,7 @@
 "pincode": "560064",
 "lat": 13.098668,
 "lng": 77.582684,
-"priority": 1
+"priority": 3
 },
 {
 "name": "Jyothi The Lasik Vision Centre",
@@ -6957,7 +6957,7 @@
 "pincode": null,
 "lat": 12.974455,
 "lng": 77.564022,
-"priority": 1
+"priority": 3
 },
 {
 "name": "Life Care Hospital",
@@ -8022,7 +8022,7 @@
 "pincode": null,
 "lat": 12.978801,
 "lng": 77.638085,
-"priority": 2
+"priority": 3
 },
 {
 "name": "Minto Eye Hospital",
@@ -8037,7 +8037,7 @@
 "pincode": null,
 "lat": 12.961073,
 "lng": 77.572289,
-"priority": 0
+"priority": 3
 },
 {
 "name": "Miracle Hopital",
@@ -8337,7 +8337,7 @@
 "pincode": "560035",
 "lat": 12.912101,
 "lng": 77.682,
-"priority": 1
+"priority": 3
 },
 {
 "name": "Nagappa Hadli Hospital",
@@ -8847,7 +8847,7 @@
 "pincode": null,
 "lat": 12.925302,
 "lng": 77.577406,
-"priority": 0
+"priority": 3
 },
 {
 "name": "Netraspandana Healthcare and Research Pvt. Ltd",
@@ -8982,7 +8982,7 @@
 "pincode": null,
 "lat": 12.93965,
 "lng": 77.596783,
-"priority": 2
+"priority": 3
 },
 {
 "name": "NIMHANS Opd",
@@ -10722,7 +10722,7 @@
 "pincode": "560018",
 "lat": 12.95727,
 "lng": 77.564083,
-"priority": 1
+"priority": 3
 },
 {
 "name": "Revathi Hospital",
@@ -12972,7 +12972,7 @@
 "pincode": "560003",
 "lat": 13.005392,
 "lng": 77.571335,
-"priority": 1
+"priority": 3
 },
 {
 "name": "Sri Sathya Sai Institute of Higher Medical Sciences",
@@ -14097,7 +14097,7 @@
 "pincode": "560035",
 "lat": 12.9122,
 "lng": 77.681864,
-"priority": 1
+"priority": 3
 },
 {
 "name": "The Family Doctor Malleswaram",
@@ -14142,7 +14142,7 @@
 "pincode": "560102",
 "lat": 12.909416,
 "lng": 77.663997,
-"priority": 0
+"priority": 3
 },
 {
 "name": "The Pulse Multi Speciality Hospital",
@@ -14652,7 +14652,7 @@
 "pincode": "560095",
 "lat": 12.940237,
 "lng": 77.62534,
-"priority": 0
+"priority": 3
 },
 {
 "name": "Vasan Eye Care Hospital, Nagarabhavi",
@@ -15147,7 +15147,7 @@
 "pincode": null,
 "lat": 12.931298,
 "lng": 77.541257,
-"priority": 1
+"priority": 3
 },
 {
 "name": "Vittala International Institute Of Ophthalmology, Hosakerehalli",
@@ -15162,7 +15162,7 @@
 "pincode": "560085",
 "lat": 12.930813,
 "lng": 77.541222,
-"priority": 0
+"priority": 3
 },
 {
 "name": "Vydehi Institute Of Medical Sciences And Research Centre",
@@ -15207,7 +15207,7 @@
 "pincode": "560037",
 "lat": 12.959962,
 "lng": 77.71263,
-"priority": 1
+"priority": 3
 },
 {
 "name": "Well Spring hospital",
@@ -15237,7 +15237,7 @@
 "pincode": "560066",
 "lat": 12.959358,
 "lng": 77.746168,
-"priority": 0
+"priority": 3
 },
 {
 "name": "Welnext",
