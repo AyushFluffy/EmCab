@@ -35,7 +35,7 @@ export default function Login() {
         <p className="muted">Log in as a citizen, driver or admin.</p>
         {err && <div className="alert alert-error">{err}</div>}
         <label>Email or phone
-          <input autoFocus required value={form.identifier} onChange={(e) => setForm({ ...form, identifier: e.target.value })} autoComplete="username" />
+          <input autoFocus required value={form.identifier} onChange={(e) => setForm({ ...form, identifier: e.target.value })} autoComplete="username" autoCapitalize="none" />
         </label>
         <label>
           <span className="label-row">Password <Link to="/forgot-password" className="small">Forgot password?</Link></span>

@@ -1,3 +1,4 @@
+import { useLayoutEffect } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuth, homeFor } from './lib/auth';
 import NavBar from './components/NavBar';
@@ -39,6 +40,10 @@ function GuestOnly({ children }) {
 }
 
 export default function App() {
+  // Every page opens at the top; on phones it would otherwise keep the last page's scroll and hide the map.
+  const { pathname } = useLocation();
+  useLayoutEffect(() => { window.scrollTo(0, 0); }, [pathname]); // braces matter: newer Chrome returns a promise here
+
   return (
     <>
       <NavBar />

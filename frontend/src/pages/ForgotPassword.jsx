@@ -38,7 +38,7 @@ export default function ForgotPassword() {
         ) : (
           <>
             <label>Email or phone
-              <input autoFocus required value={identifier} onChange={(e) => setIdentifier(e.target.value)} autoComplete="username" />
+              <input autoFocus required value={identifier} onChange={(e) => setIdentifier(e.target.value)} autoComplete="username" autoCapitalize="none" />
             </label>
             <button className="btn btn-dark btn-block" disabled={busy}>{busy ? 'Sending…' : 'Send reset link'}</button>
           </>

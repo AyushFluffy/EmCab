@@ -582,3 +582,7 @@ label.check input { width: 20px; height: 20px; margin-top: 2px; flex: none; acce
 .server-setup { min-height: 100vh; background: var(--bar); display: grid; place-items: center; padding: calc(env(safe-area-inset-top) + 1rem) 1rem 1rem; }
 .server-setup .brand-mark { width: 56px; height: 56px; border-radius: 14px; font-size: 2.2rem; color: #fff; }
 .server-note { margin-top: 1rem; }
+/* iPhones zoom the page when a focused text box is smaller than 16px. */
+@media (max-width: 640px) {
+  input:not(#_), select:not(#_), textarea:not(#_) { font-size: 16px; }
+}

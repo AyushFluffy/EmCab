@@ -5,7 +5,7 @@ import { AuthProvider } from './lib/auth';
 import App from './App';
 import ServerSetup from './pages/ServerSetup';
 import { API_URL } from './lib/api';
-import { handleBackButton, isApp } from './lib/native';
+import { handleBackButton, hideOpeningScreen, isApp } from './lib/native';
 import './styles.css';
 
 if (isApp) handleBackButton();
@@ -21,3 +21,5 @@ createRoot(document.getElementById('root')).render(
     )}
   </StrictMode>
 );
+
+if (isApp) hideOpeningScreen();

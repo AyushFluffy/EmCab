@@ -1,6 +1,7 @@
 import { Capacitor, SystemBars } from '@capacitor/core';
 import { App as PhoneApp } from '@capacitor/app';
 import { Share } from '@capacitor/share';
+import { SplashScreen } from '@capacitor/splash-screen';
 
 /** True inside the Android or iPhone app, false in a web browser. */
 export const isApp = Capacitor.isNativePlatform();
@@ -58,6 +59,9 @@ export function themeSystemBars(theme) {
 }
 
 export const shareText = (title, text) => Share.share({ title, text }).catch(() => {}); // closing the share sheet is not an error
+
+/** The opening screen stays until the app has drawn itself, so there is no white flash. */
+export const hideOpeningScreen = () => requestAnimationFrame(() => requestAnimationFrame(() => SplashScreen.hide()));
 
 const HOME = ['/', '/book', '/driver', '/admin'];
 
