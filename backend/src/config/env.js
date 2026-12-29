@@ -17,6 +17,8 @@ const config = {
     password: process.env.DB_PASSWORD || '',
     database: process.env.DB_NAME || 'emcab',
     socketPath: process.env.DB_SOCKET || undefined,
+    // After MySQL restarts, the first login needs its public key. Only allowed when MySQL is on this computer.
+    allowPublicKeyRetrieval: ['127.0.0.1', 'localhost', '::1'].includes(process.env.DB_HOST || '127.0.0.1'),
   },
   jwtSecret: process.env.JWT_SECRET,
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
