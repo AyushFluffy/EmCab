@@ -97,6 +97,8 @@ ADMIN_EMAIL=... ADMIN_PASSWORD=... npm run test:e2e    # terminal 2
 ```
 It covers 39 scenarios: auth, driver sign-up, GPS-before-online, estimates in price bands, nearest-driver matching, reject → next driver, offer timeout, accept races, live location streaming, change service, state machine, completion/invoice/report, first-aid bike and hospital transfer, SOS, the Bengaluru hospital list, pet services, vet clinics and pet profiles, first-aid chat, profile (details, photo, medical card, password), forgot/reset password, blood donors, payments (card, netbanking, UPI), driver payouts and bank accounts, history, cancellation, phone app access, role switching, authorization and admin pricing.
 
+`npm run test:medicines` covers medicine delivery in 12 scenarios. Start the server with `MED_RESPONSE_SEC=4 MED_QUOTE_SEC=6`, and use the same admin variables.
+
 `npm run test:assistant` checks the AI chat against a stand-in API (no key or database needed).
 
 ### Profile (citizen, driver and admin)
@@ -124,6 +126,15 @@ These prices are our own starting values; change them in **Admin → Pricing**. 
 - **Vet clinics:** 43 real Bengaluru clinics in `database/vets.json`, from OpenStreetMap (© OpenStreetMap contributors, [ODbL](https://www.openstreetmap.org/copyright), fetched 22 December 2026). Most entries have no phone number or opening hours, so check before travelling. The two marked open 24 hours are preferred when they are about as close. Clinics never appear in the hospital list, and hospitals never appear for pets.
 - **People come first:** SOS never sends a pet vehicle, and a pet trip in progress does not stop the same person booking an ambulance or using SOS. Pet trips can't be switched to a human ambulance or the other way round.
 - The owner's medical card is not shown to pet drivers, and blood requests are not offered on pet trips. The first-aid chat covers people; for a hurt pet it gives safe handling steps, says to call a vet and offers a Pet Ambulance.
+
+### Medicine delivery
+Patients open **/medicines**, upload a photo of a prescription and pin their address. The nearest open pharmacy within 3 km checks it and sends a price. When the patient accepts, a **15-minute** clock starts; the pharmacy packs the order and sends its own rider, who finishes the delivery with a 4-digit code from the patient's app. 15 minutes is a target the app measures, not something software can guarantee.
+- **Add a pharmacy:** it signs up as a normal user, then an admin checks its drug licence and adds it in **Admin → Pharmacies**. It gets a **Pharmacy** page where it opens its counter and handles orders. No pharmacies are included.
+- **One pharmacy at a time** can see a prescription. If it has no stock or doesn't answer in 3 minutes, the next nearest gets it and the first loses access. The photo needs a login and is never public. It stays in the database after the order.
+- The pharmacist must confirm the prescription was checked before sending a price, and can refuse it with a reason. A price not accepted in 10 minutes expires.
+- Patients pay the pharmacy's rider by cash or UPI; EmCab takes no money. Ambulance drivers are never used for deliveries.
+- The delivery fee (₹30) is our own starting value. Change it, the target, the distance and the waiting times with the `MED_...` settings in `backend/.env`.
+- Selling medicines online is regulated in India. Get legal advice and use only licensed pharmacies before offering this to the public.
 
 ### Driver payouts (admin)
 Drivers keep **70%** of every completed trip's fare and EmCab keeps **30%** (change it with `DRIVER_SHARE_PCT` in `backend/.env`). **Admin → Payouts** shows, per driver, the unpaid trips, the fares, EmCab's 30% and the 70% due, plus totals for the whole service.

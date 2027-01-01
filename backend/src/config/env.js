@@ -36,6 +36,13 @@ const config = {
   // Card and netbanking stay in test mode (no money moves) until a payment gateway is connected.
   // Drivers keep this % of each completed trip's fare; EmCab keeps the rest.
   driverSharePct: num(process.env.DRIVER_SHARE_PCT, 70),
+  // Medicine delivery: minutes from accepting the price to the door, how far a pharmacy may be, the delivery fee,
+  // and how long a pharmacy has to answer and a patient has to accept the price.
+  medTargetMin: num(process.env.MED_TARGET_MIN, 15),
+  medRadiusKm: num(process.env.MED_RADIUS_KM, 3),
+  medDeliveryFee: num(process.env.MED_DELIVERY_FEE, 30),
+  medResponseSec: num(process.env.MED_RESPONSE_SEC, 180),
+  medQuoteSec: num(process.env.MED_QUOTE_SEC, 600),
   paymentMode: process.env.PAYMENT_MODE || 'test',
   upiId: process.env.UPI_ID || '', // optional: shown under the QR and used for the "open UPI app" link
   upiPayee: process.env.UPI_PAYEE_NAME || 'EmCab',

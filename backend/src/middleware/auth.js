@@ -52,6 +52,8 @@ async function loadUser(userId) {
     [userId]
   );
   if (user.driver) user.driver.is_online = !!user.driver.is_online;
+  user.pharmacy = await one('SELECT id, name, is_open FROM pharmacies WHERE user_id = ? AND is_active = 1', [userId]);
+  if (user.pharmacy) user.pharmacy.is_open = !!user.pharmacy.is_open;
   return user;
 }
 

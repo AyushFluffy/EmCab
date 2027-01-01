@@ -18,17 +18,20 @@ import Profile from './pages/Profile';
 import Pets from './pages/Pets';
 import Donate from './pages/Donate';
 import Pay from './pages/Pay';
+import Medicines from './pages/Medicines';
+import Pharmacy from './pages/Pharmacy';
 import ForgotPassword from './pages/ForgotPassword';
 import ResetPassword from './pages/ResetPassword';
 import { isApp } from './lib/native';
 import BloodAlerts from './components/BloodAlerts';
 
-function Guard({ children, role, admin }) {
+function Guard({ children, role, admin, pharmacy }) {
   const { user, loading } = useAuth();
   const loc = useLocation();
   if (loading) return <div className="page-center"><div className="spinner" /></div>;
   if (!user) return <Navigate to="/login" state={{ from: loc.pathname }} replace />;
   if (admin && !user.is_admin) return <Navigate to={homeFor(user)} replace />;
+  if (pharmacy && !user.pharmacy) return <Navigate to={homeFor(user)} replace />;
   if (role && user.active_role !== role) return <Navigate to={homeFor(user)} replace />;
   return children;
 }
@@ -61,6 +64,8 @@ export default function App() {
           <Route path="/driver" element={<Guard role="driver"><DriverDashboard /></Guard>} />
           <Route path="/driver/trips" element={<Guard role="driver"><DriverTrips /></Guard>} />
           <Route path="/pay/:id" element={<Guard role="citizen"><Pay /></Guard>} />
+          <Route path="/medicines" element={<Guard role="citizen"><Medicines /></Guard>} />
+          <Route path="/pharmacy" element={<Guard pharmacy><Pharmacy /></Guard>} />
           <Route path="/donate" element={<Guard><Donate /></Guard>} />
           <Route path="/pets" element={<Guard><Pets /></Guard>} />
           <Route path="/profile" element={<Guard><Profile /></Guard>} />

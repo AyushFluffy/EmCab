@@ -5,6 +5,9 @@ import { isApp } from './native';
 const APP_ERRORS = { 'OS-PLUG-GLOC-0003': 1, 'OS-PLUG-GLOC-0008': 1, 'OS-PLUG-GLOC-0010': 3 };
 const appError = (e) => ({ code: APP_ERRORS[e?.code] || 2 });
 
+/** Where maps open before a place is chosen. */
+export const BENGALURU = { lat: 12.9716, lng: 77.5946 };
+
 export const hasGps = isApp || 'geolocation' in navigator;
 
 /** One GPS fix. */

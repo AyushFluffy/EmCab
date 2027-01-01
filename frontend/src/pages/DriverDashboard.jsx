@@ -11,6 +11,7 @@ import { geoErrorMessage, hasGps, kmBetween, watchPosition } from '../lib/geo';
 import { splitRoute } from '../lib/route';
 import { ago, coord, directionsUrl, inr, isPet, petLabel, wordsFor } from '../lib/format';
 import Vehicle from '../components/Vehicle';
+import { beep } from '../lib/beep';
 
 const SEND_EVERY_MS = 3000;
 const HEARTBEAT_MS = 60000; // re-send when parked, so a still driver keeps receiving requests
@@ -26,25 +27,6 @@ const readSim = (id) => {
     return null;
   }
 };
-
-function beep() {
-  try {
-    const ctx = new (window.AudioContext || window.webkitAudioContext)();
-    [0, 0.35, 0.7].forEach((t) => {
-      const o = ctx.createOscillator();
-      const g = ctx.createGain();
-      o.frequency.value = 880;
-      o.connect(g);
-      g.connect(ctx.destination);
-      g.gain.setValueAtTime(0.25, ctx.currentTime + t);
-      g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + t + 0.3);
-      o.start(ctx.currentTime + t);
-      o.stop(ctx.currentTime + t + 0.3);
-    });
-  } catch {
-    /* audio not available */
-  }
-}
 
 /** Streams the device's real GPS position to the server while mounted (not during a simulated drive). */
 function useDriverGps(paused) {

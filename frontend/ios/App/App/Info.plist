@@ -30,9 +30,9 @@
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>EmCab uses your location to send the nearest ambulance and to show drivers on the map.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>EmCab uses the camera when you take a photo for your profile or your pet.</string>
+	<string>EmCab uses the camera when you take a photo for your profile, your pet or a prescription.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>EmCab uses a photo you choose for your profile or your pet.</string>
+	<string>EmCab uses a photo you choose for your profile, your pet or a prescription.</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>

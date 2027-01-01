@@ -339,3 +339,71 @@ CREATE TABLE IF NOT EXISTS hospitals (
   INDEX (lat, lng),
   INDEX (name)
 ) ENGINE=InnoDB;
+
+-- Medicine delivery. Only an admin can add a pharmacy, after checking its drug licence.
+CREATE TABLE IF NOT EXISTS pharmacies (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  user_id INT NOT NULL UNIQUE,           -- the account that runs the counter
+  name VARCHAR(120) NOT NULL,
+  licence_number VARCHAR(60) NOT NULL,   -- retail drug licence
+  pharmacist_name VARCHAR(120) NOT NULL,
+  phone VARCHAR(20) NOT NULL,
+  address VARCHAR(255) NOT NULL,
+  lat DECIMAL(10,7) NOT NULL,
+  lng DECIMAL(10,7) NOT NULL,
+  is_open TINYINT(1) NOT NULL DEFAULT 0,   -- switched by the pharmacy
+  is_active TINYINT(1) NOT NULL DEFAULT 1, -- switched by an admin
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (user_id) REFERENCES users(id)
+) ENGINE=InnoDB;
+
+-- requested (pharmacy checks the prescription) > quoted (patient sees the price) > confirmed (being packed,
+-- the delivery clock runs) > on_the_way > delivered
+CREATE TABLE IF NOT EXISTS medicine_orders (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  citizen_id INT NOT NULL,
+  pharmacy_id INT NULL,                  -- the one pharmacy that can see the order now
+  status ENUM('requested','quoted','confirmed','on_the_way','delivered','rejected','cancelled','no_pharmacy') NOT NULL DEFAULT 'requested',
+  prescription MEDIUMBLOB NOT NULL,      -- photo, resized in the browser (max 1.5 MB); served only after login
+  prescription_type VARCHAR(20) NOT NULL,
+  patient_name VARCHAR(120) NOT NULL,
+  allergies VARCHAR(255) NULL,
+  notes VARCHAR(500) NULL,
+  address VARCHAR(255) NOT NULL,
+  lat DECIMAL(10,7) NOT NULL,
+  lng DECIMAL(10,7) NOT NULL,
+  distance_km DECIMAL(6,2) NULL,         -- straight line from the pharmacy
+  items JSON NULL,                       -- [{ name, qty, price }], entered by the pharmacy; price is for the whole line
+  medicines_total DECIMAL(10,2) NULL,
+  delivery_fee DECIMAL(10,2) NOT NULL,
+  total DECIMAL(10,2) NULL,              -- paid to the pharmacy's rider, by cash or UPI
+  rider_name VARCHAR(120) NULL,
+  rider_phone VARCHAR(20) NULL,
+  delivery_code CHAR(4) NOT NULL,        -- the patient gives it to the rider
+  code_tries TINYINT NOT NULL DEFAULT 0,
+  reason VARCHAR(255) NULL,              -- why it was rejected or cancelled
+  cancelled_by ENUM('citizen','pharmacy','system') NULL,
+  assigned_at DATETIME NULL,
+  quoted_at DATETIME NULL,
+  confirmed_at DATETIME NULL,
+  due_at DATETIME NULL,
+  dispatched_at DATETIME NULL,
+  delivered_at DATETIME NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (citizen_id) REFERENCES users(id),
+  FOREIGN KEY (pharmacy_id) REFERENCES pharmacies(id),
+  INDEX (status),
+  INDEX (citizen_id, created_at),
+  INDEX (pharmacy_id, status)
+) ENGINE=InnoDB;
+
+-- Pharmacies that could not take an order, so it is not sent to them again.
+CREATE TABLE IF NOT EXISTS medicine_passes (
+  order_id INT NOT NULL,
+  pharmacy_id INT NOT NULL,
+  reason ENUM('passed','timeout') NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (order_id, pharmacy_id),
+  FOREIGN KEY (order_id) REFERENCES medicine_orders(id),
+  FOREIGN KEY (pharmacy_id) REFERENCES pharmacies(id)
+) ENGINE=InnoDB;

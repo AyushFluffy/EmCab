@@ -7,11 +7,13 @@ const config = require('./config/env');
 const { query, pool } = require('./config/db');
 const { initRealtime } = require('./services/realtime');
 const { startSweeper, stopSweeper } = require('./services/matching');
+const medicines = require('./services/medicines');
 const { ah } = require('./utils');
 
 const app = express();
 app.use(cors({ origin: config.corsOrigin, credentials: true }));
 app.use(['/api/profile/avatar', '/api/pets'], express.json({ limit: '450kb' })); // photo upload (base64)
+app.use('/api/medicines', express.json({ limit: '2200kb' })); // prescription photo
 app.use(express.json({ limit: '100kb' }));
 
 app.get('/api/health', ah(async (req, res) => {
@@ -44,6 +46,8 @@ app.use('/api/profile', require('./routes/profile').profile);
 app.use('/api/pets', require('./routes/pets'));
 app.use('/api/avatars', require('./routes/profile').photos);
 app.use('/api/payments', require('./routes/payments').payments);
+app.use('/api/medicines', require('./routes/medicines').medicines);
+app.use('/api/pharmacy', require('./routes/medicines').pharmacy);
 app.use('/api/blood', require('./routes/blood').router);
 app.use('/api/hospitals', require('./routes/hospitals'));
 app.use('/api/assistant', require('./routes/assistant'));
@@ -73,10 +77,12 @@ if (require.main === module) {
   server.listen(config.port, () => {
     console.log(`EmCab API listening on http://localhost:${config.port}`);
     startSweeper();
+    medicines.startSweeper();
     if (config.demoMode) require('./services/demo').startDemoBots();
   });
   const shutdown = () => {
     stopSweeper();
+    medicines.stopSweeper();
     // Disconnect browsers too: open WebSockets would otherwise keep the old process alive forever.
     io.close(() => pool.end().finally(() => process.exit(0)));
     server.closeAllConnections();

@@ -3,8 +3,9 @@ const config = require('../config/env');
 const { query, one, transaction } = require('../config/db');
 const { round2, split, UNPAID, unpaidTrips, bankView, BANK_COLS } = require('../services/payouts');
 const { requireAuth, requireAdmin } = require('../middleware/auth');
-const { HttpError, ah, optStr } = require('../utils');
+const { HttpError, ah, lat, lng, optStr } = require('../utils');
 const { emitToUser } = require('../services/realtime');
+const { phoneOrNull } = require('../services/medical');
 
 router.use(requireAuth, requireAdmin);
 
@@ -238,6 +239,48 @@ router.put('/categories/:id', ah(async (req, res) => {
     [next.base_fare, next.per_km, next.per_min, next.min_fare, next.max_fare, next.avg_speed_kmh, isActive, id]
   );
   res.json({ category: await one('SELECT * FROM service_categories WHERE id = ?', [id]) });
+}));
+
+// ---------- pharmacies (medicine delivery) ----------
+router.get('/pharmacies', ah(async (req, res) => {
+  const rows = await query(
+    `SELECT p.*, u.full_name AS owner_name, u.email AS owner_email, COUNT(o.id) AS orders,
+            COALESCE(SUM(o.status = 'delivered'),0) AS delivered, COALESCE(SUM(o.status = 'delivered' AND o.delivered_at <= o.due_at),0) AS on_time,
+            COALESCE(SUM(o.status IN ('requested','quoted','confirmed','on_the_way')),0) AS active
+       FROM pharmacies p JOIN users u ON u.id = p.user_id LEFT JOIN medicine_orders o ON o.pharmacy_id = p.id
+      GROUP BY p.id ORDER BY p.id DESC`
+  );
+  res.json({ pharmacies: rows.map((r) => ({ ...r, is_open: !!r.is_open, is_active: !!r.is_active, delivered: Number(r.delivered), on_time: Number(r.on_time), active: Number(r.active) })) });
+}));
+
+/** Add a pharmacy to an existing account, after checking its drug licence outside the app. */
+router.post('/pharmacies', ah(async (req, res) => {
+  const b = req.body;
+  const user = await one('SELECT id, is_admin FROM users WHERE email = ?', [String(b.email || '').trim().toLowerCase()]);
+  if (!user) throw new HttpError(404, 'No account with that email. Ask the pharmacy to sign up first.');
+  if (user.is_admin) throw new HttpError(400, 'Use a separate account for the pharmacy, not an admin');
+  if (await one('SELECT id FROM drivers WHERE user_id = ?', [user.id])) throw new HttpError(409, 'That account belongs to a driver');
+  if (await one('SELECT id FROM pharmacies WHERE user_id = ?', [user.id])) throw new HttpError(409, 'That account already has a pharmacy');
+  const f = {
+    name: optStr(b.name, 120), licence_number: optStr(b.licence_number, 60), pharmacist_name: optStr(b.pharmacist_name, 120),
+    phone: phoneOrNull(b.phone, 'pharmacy phone number'), address: optStr(b.address),
+  };
+  if (Object.values(f).some((v) => !v)) throw new HttpError(400, 'Fill in every field');
+  if (b.licence_checked !== true) throw new HttpError(400, 'Confirm that you have checked the drug licence');
+  const ins = await query('INSERT INTO pharmacies SET ?', [{ ...f, user_id: user.id, lat: lat(b.lat), lng: lng(b.lng) }]);
+  res.status(201).json({ id: ins.insertId });
+}));
+
+/** A blocked pharmacy gets no new orders and can't open its counter. */
+router.patch('/pharmacies/:id', ah(async (req, res) => {
+  const active = req.body.is_active === true;
+  const id = Number(req.params.id);
+  if (!active && await one(`SELECT id FROM medicine_orders WHERE pharmacy_id = ? AND status IN ('quoted','confirmed','on_the_way') LIMIT 1`, [id])) {
+    throw new HttpError(409, 'This pharmacy has orders in progress. Wait until they are finished.');
+  }
+  const r = await query('UPDATE pharmacies SET is_active = ?, is_open = IF(?, is_open, 0) WHERE id = ?', [active ? 1 : 0, active ? 1 : 0, id]);
+  if (!r.affectedRows) throw new HttpError(404, 'Pharmacy not found');
+  res.json({ ok: true });
 }));
 
 module.exports = router;

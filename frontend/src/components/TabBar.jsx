@@ -7,6 +7,7 @@ const PATHS = {
   drop: 'M12 3s6.500 7 6.500 11.500a6.500 6.500 0 0 1-13 0C5.500 10 12 3 12 3z',
   wheel: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM3.500 11H10M14 11h6.500M12 14v7',
   chart: 'M5 20V11M12 20V4M19 20v-6',
+  pill: 'M10.500 20.500a5 5 0 0 1-7-7l10-10a5 5 0 0 1 7 7zM8.500 8.500l7 7',
   me: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4 3.500-6 8-6s8 2 8 6',
 };
 
@@ -17,7 +18,7 @@ export default function TabBar() {
   const tabs = [
     ...(user.active_role === 'driver'
       ? [['/driver', 'Drive', 'wheel'], ['/driver/trips', 'Trips', 'list']]
-      : [['/book', 'Book', 'book'], ['/history', 'History', 'list']]),
+      : [...(user.pharmacy ? [['/pharmacy', 'Counter', 'chart']] : []), ['/book', 'Book', 'book'], ['/medicines', 'Medicines', 'pill'], ['/history', 'History', 'list']]),
     ['/donate', 'Blood', 'drop'],
     ...(user.is_admin ? [['/admin', 'Admin', 'chart']] : []),
     ['/profile', 'Profile', 'me'],

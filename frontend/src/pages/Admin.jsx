@@ -2,10 +2,11 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { get, post, put } from '../lib/api';
 import { StatusChip } from '../components/BookingBits';
+import AdminPharmacies from '../components/AdminPharmacies';
 import { useSocketEvent } from '../lib/socket';
 import { ago, dt, inr, STATUS_LABEL } from '../lib/format';
 
-const TABS = ['Bookings', 'Payments', 'Payouts', 'Drivers', 'Blood', 'Pricing', 'Users'];
+const TABS = ['Bookings', 'Payments', 'Payouts', 'Drivers', 'Pharmacies', 'Blood', 'Pricing', 'Users'];
 
 export default function Admin() {
   const [tab, setTab] = useState('Bookings');
@@ -45,6 +46,7 @@ export default function Admin() {
       {tab === 'Payments' && <Payments />}
       {tab === 'Payouts' && <Payouts />}
       {tab === 'Drivers' && <Drivers />}
+      {tab === 'Pharmacies' && <AdminPharmacies />}
       {tab === 'Blood' && <Blood />}
       {tab === 'Pricing' && <Pricing />}
       {tab === 'Users' && <Users />}

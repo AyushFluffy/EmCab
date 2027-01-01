@@ -72,5 +72,6 @@ export const useAuth = () => useContext(AuthCtx);
 export function homeFor(user) {
   if (!user) return '/';
   if (user.is_admin) return '/admin';
+  if (user.pharmacy) return '/pharmacy';
   return user.active_role === 'driver' ? '/driver' : '/book';
 }

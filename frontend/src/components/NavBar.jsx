@@ -35,9 +35,11 @@ export default function NavBar() {
         {user ? (
           <>
             {user.is_admin && <NavLink to="/admin" className="nav-page">Admin</NavLink>}
+            {user.pharmacy && <NavLink to="/pharmacy" className="nav-page">Pharmacy</NavLink>}
             {user.active_role === 'citizen' && (
               <>
                 <NavLink to="/book" className="nav-page">Book</NavLink>
+                <NavLink to="/medicines" className="nav-page">Medicines</NavLink>
                 <NavLink to="/history" className="nav-page">History</NavLink>
               </>
             )}
@@ -53,7 +55,7 @@ export default function NavBar() {
                 <button disabled={busy} className={user.active_role === 'driver' ? 'on' : ''} onClick={() => doSwitch('driver')}>Driver</button>
               </div>
             ) : (
-              !user.is_admin && <NavLink to="/driver/register">Become a driver</NavLink>
+              !user.is_admin && !user.pharmacy && <NavLink to="/driver/register">Become a driver</NavLink>
             )}
             <NavLink to="/profile" className="nav-me" aria-label="Your profile" title={user.email}>
               <Avatar url={user.avatar_url} name={user.full_name} size={34} />
